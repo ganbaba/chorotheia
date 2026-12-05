@@ -1,4 +1,4 @@
-# Chorotheia v1.2.0
+# Chorotheia v1.3.0
 
 Memory beyond context. 本地优先、跨 Agent 的项目记忆与阶段接力工具。
 
@@ -231,7 +231,7 @@ chorotheia uninstall --project /absolute/project --dry-run
 chorotheia uninstall --global-install --dry-run
 ```
 
-`compact` 是可检索的逻辑归档，保留不可变原件，不节省磁盘。项目 upgrade 支持兼容字段布局的 schema 0 → 1，并已用合成旧版夹具验证；没有旧 UACS/Letheia 发布格式可核验，未知格式拒绝迁移。全局 upgrade 默认检查当前版本；`--source /absolute/reviewed/source` 支持本地 v1.2.0 安装或维护包的哈希保护更新、语法检查、备份及幂等更新，不自动下载版本，不推测未来迁移。
+`compact` 是可检索的逻辑归档，保留不可变原件，不节省磁盘。项目 upgrade 支持兼容字段布局的 schema 0 → 1，并已用合成旧版夹具验证；没有旧 UACS/Letheia 发布格式可核验，未知格式拒绝迁移。全局 upgrade 默认检查当前版本；`--source /absolute/reviewed/source` 支持已知版本的哈希保护更新、语法检查、备份及幂等更新，不自动下载版本，不推测未来迁移。
 
 卸载预览不会移除内容。实际卸载必须由你明确执行不带 `--dry-run` 的命令；只移除安装记录中内容仍匹配的自有文件，保留用户编辑、私有记忆和备份。不删除无关文件或递归清理目录。正式安装未执行卸载；卸载验收均在临时配置目录中完成。
 
@@ -242,6 +242,16 @@ chorotheia uninstall --global-install --dry-run
 锁只约束合作的 Chorotheia 进程。外部编辑器不遵守它，POSIX 也没有通用的“比较内容后原子替换”原语；最终哈希检查与替换/删除之间仍有极小竞态窗口，不能宣称抵抗任意恶意同用户进程。初始化前后发现外部改动会回滚本次写入并保留外部改动。
 
 初始化/审计完整哈希扫描在大型仓库可能较慢；单文件记忆读取一般上限 4 MiB，恢复素材上限 256 KB，检查点上限 128 KB，单归档上限 2 MiB。不提供自动后台轮询、语义向量检索、数据加密、任意旧版格式迁移或业务文件快照恢复。
+
+`status` 跳过原始项目完整性全树扫描，`original_integrity.checked` 和 `audit_complete` 为 false；需要完整检查时运行 `audit`。完整审计逐项读取旧版排序 JSON 清单，上限为 512 MiB、单值 1 MiB；仍需执行全树哈希并在内存保存当前快照。清单缺失、超限或损坏时返回 `checked: false` 和原因，完整审计的 `ok` 为 false。快速状态的 `ok` 仅描述已执行的检查，不能替代 `audit_complete`。
+
+### 分段核对和 Hook 诊断
+
+`chorotheia monitor --project /absolute/project --session-id SESSION_ID --page-size 20` 只读重放并核验该来源的全部待核对消息，返回最多 20 条前缀、剩余数量与段令牌。检查截断片段的原文后，在检查点使用 `--review-discussion SEGMENT_TOKEN` 确认该前缀，再读取下一页。新观察到的消息、来源变化、缺口或积压会使段令牌失效或拒绝确认；尚未扫描的新增记录仍留待下次观察。重放范围上限为 512 MiB，不保存完整聊天副本；来源归属或摘要不匹配时保留待核对状态并降级人工核对。
+
+`status` 的 `hook_diagnostics` 和 `doctor --project /absolute/project` 的 `project_hooks` 显示最近的 Hook 命令执行结果、哈希化会话标识与是否写入快照，最多保留 128 组；不记录事件载荷。它证明本工具命令执行到了相应阶段，不能证明调用来自原生平台，也不证明原生信任或模型读取了注入内容。诊断写入失败不阻断 Hook；无记录意味着未知。
+
+当同一个原生来源的设备号变化时，可以对明确指定的会话运行 `source-rebind --project /absolute/project --session-id SESSION_ID --dry-run`，检查设备号、inode、游标、待核对数量与预览令牌，再运行相同命令并以 `--expected-preview TOKEN` 提交。它要求本机所有权凭据、无未完成事务、同一路径与 inode、合法原生会话、游标锚点以及全部待核对可见消息的数量和摘要吻合；有缺口、积压或没有可重放的待核对消息时拒绝迁移。已绑定会话还验证原有绑定的文件头与边界。监测状态及活动绑定在同一事务内备份并更新，原有游标、消息和来源错误保留；成功扫描后才清除来源错误。令牌过期时重新预览。这些证据不能证明整个转录没有变化，锁也不能约束外部进程；没有任何来源被自动迁移。
 
 ## 模块与验证
 
@@ -256,6 +266,29 @@ python3 -B -m unittest discover -s tests -v
 公开验证结果见 `docs/TESTING.md` 和 `docs/verification.json`。含本机路径的原始部署记录不随源码公开。测试只在临时项目及临时配置目录运行；Git 提交仅用于构造临时历史夹具，没有提交用户项目。
 
 超过 128 KB 的原生事件输入只进行流式丢弃并输出诊断，不保留工具载荷、不阻断工具调用；随后受支持的事件可从对话游标继续观察。这类跳过不代表已读取或核对该次事件。
+
+## 显式会话项目绑定
+
+已有聊天的原生 cwd 在项目父目录时，可将该 Codex 会话明确绑定到已初始化的子项目。绑定保存在私有 `~/.chorotheia/bindings/codex/SESSION_ID.json`，不更改 Codex cwd、文件访问权限、原生 Hook 信任或业务文件。
+
+```sh
+chorotheia session bind --session-id NATIVE_SESSION_ID --project /absolute/project --dry-run
+chorotheia session bind --session-id NATIVE_SESSION_ID --project /absolute/project \
+  --enable-monitor --quota-warning 80 --quota-critical 95
+chorotheia session status --session-id NATIVE_SESSION_ID
+chorotheia session unbind --session-id NATIVE_SESSION_ID --project /absolute/project --dry-run
+chorotheia session unbind --session-id NATIVE_SESSION_ID --project /absolute/project
+```
+
+`--enable-monitor` 是显式观察授权；不带该标记的绑定仅路由记忆 Hooks，监测仍保持原设置。绑定和监测配置在同一备份事务中写入，失败一起回滚。重复绑定不移动首次观察边界或核对游标。解绑停用记录并保留项目记忆、候选、失败记录及项目监测设置，不替其他会话关闭观察。一个会话不能同时绑定两个项目，切换前须显式解绑。
+
+目标必须有原始本机所有权凭据，且位于原生会话元数据 cwd 本身或其子目录；拒绝无关路径、受保护目录、符号链接和导入凭据。默认查找唯一匹配的原生转录，有歧义时用 `--transcript /absolute/native/rollout.jsonl` 指定。支持普通 rollout 和带续段 UUID 的名称，但首条元数据 ID 必须仍与会话 ID 完全一致；压缩归档不自动解压。来源必须位于 CODEX_HOME/sessions，属于当前用户、为单链接普通文件，且 inode、首条元数据和绑定边界哈希保持一致。转录正在写入不完整记录时，绑定应等待其完成后重试。
+
+首次观察从绑定时刻的文件末尾开始。尚未产生原生事件也不会丢掉绑定后的记录；下次观察沿记录的边界处理，不读取绑定前父目录历史。已有来源保留原有待核对消息和核对位置。绑定只允许映射后的原生父目录上下文或项目内部上下文，其他兄弟项目上下文不导入。`--include-existing` 不可用于绕过绑定的前瞻边界。该关联不能判断同一聊天里话题是否已转向另一项目；用户改变工作范围时应明确解绑或切换。
+
+Hook 持有会话锁后再持有项目锁，绑定、解绑使用相同顺序。失效的绑定不会悄悄回退到其他目录或初始化父项目；提示检查 `session status`。正常 UserPromptSubmit 会载入所选项目的有界 L0/L1，额度、失败与恢复沿用原有机制；阶段快照写入所选项目。原生事件缺少 transcript_path 时可使用已验证的绑定来源，但仍需有效的 session_id 和 cwd。
+
+启用不等于原生触发验收：检查 `session status` 的 bound/valid、`monitor --details` 中的会话来源及缺口/积压，并通过真实事件验证注入和快照。`bound=true, valid=false` 会返回非零退出码；来源更换、项目移动、凭据或原生 cwd 范围变化需要人工核对，不能伪造或静默更新绑定。
 
 ## 中断后的恢复核对
 
@@ -282,7 +315,7 @@ chorotheia checkpoint --project /absolute/project \
 
 未启用监测、缺少受支持 Hook 或没有可用失败证据时，不能保证自动入口；手动依据检查点和现有证据核对。大于 128 KB 的原生 Hook 载荷可能跳过，需下一次有界事件或手动 `recover`。恢复入口不能保证 Agent 遵循步骤、还原内部思路或恢复原进程的执行位置。
 
-## 从 v1.0.0 / v1.1.0 升级到 v1.2.0
+## 从 v1.0.0 / v1.1.0 / v1.2.0 升级到 v1.3.0
 
 下载并校验新源码包，在解压后的源码目录执行新版本升级器（旧 CLI 不理解未来版本）：
 
@@ -292,6 +325,6 @@ python3 -B -m chorotheia upgrade --global-install --source "$PWD"
 ~/.chorotheia/bin/chorotheia --version
 ```
 
-升级器只接受已知 1.0.0 / 1.1.0 前驱或相同版本，核验安装记录和全部自有文件哈希。保留既有 core/releases/1.0.0 / 1.1.0 目录，在同一事务内备份并切换启动器、VERSION 和配置版本元数据，保留其他设置、私有记忆和 Hook 信任记录。修改过的安装文件会使升级拒绝写入；修改过的注册 Skill/Hooks 保留并报告。项目 schema 仍为 1，旧笔记可直接读取；可显式执行 `chorotheia upgrade --project /absolute/project --dry-run` 后更新项目版本，不改写历史检查点。未知旧格式拒绝迁移。
+升级器只接受已知 1.0.0 / 1.1.0 / 1.2.0 前驱或相同版本，核验安装记录和全部自有文件哈希。保留旧 core/releases 目录，在同一事务内备份并切换启动器、VERSION 和配置版本元数据，保留其他设置、私有记忆和 Hook 信任记录。修改过的安装文件会使升级拒绝写入；修改过的注册 Skill/Hooks 保留并报告。项目 schema 仍为 1，旧笔记可直接读取；可显式执行 `chorotheia upgrade --project /absolute/project --dry-run` 后更新项目版本，不改写历史检查点。未知旧格式拒绝迁移。
 
 启动器使用隔离 Python 环境并显式加载已安装的版本目录，忽略当前项目及 PYTHONPATH 对模块解析的覆盖；从源码目录升级时使用前述新版本模块命令。观察 Hook 遇到项目写锁竞争时有限重试后给出跳过诊断，不把观察失败变成业务工具失败。

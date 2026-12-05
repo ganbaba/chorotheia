@@ -9,12 +9,13 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-from chorotheia import core, monitor
+from chorotheia import core, monitor, source_rebind
 from chorotheia.adapters import run_hook, hook_configs
 from chorotheia.guard import Tree, SafetyError, Transaction, lock
 from chorotheia.memory import restore
 from chorotheia.quota import normalize, evaluate, read_native
 from chorotheia.installation import install, upgrade_global
+from chorotheia import hook_diagnostics
 
 
 class MonitorTests(unittest.TestCase):
@@ -77,6 +78,112 @@ class MonitorTests(unittest.TestCase):
         self.assertFalse(r['enabled'])
         self.assertEqual(before, self.home.snapshot())
 
+    def device_mismatch(self):
+        self.enable()
+        self.message('决定 fixture one')
+        self.message('决定 fixture two')
+        self.scan()
+        data = monitor.load(self.home, self.m)
+        stream = next(iter(data['streams'].values()))
+        stream['device'] += 1
+        monitor.save(self.home, self.m, data, self.project)
+
+    def test_source_device_rebind_preview_transaction_and_scan(self):
+        self.device_mismatch()
+        before = monitor.load(self.home, self.m)
+        snapshot = self.home.snapshot()
+        preview = source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        self.assertEqual(self.home.snapshot(), snapshot)
+        self.assertEqual(preview['verified_messages'], 2)
+        result = source_rebind.rebind(self.tree, self.home, self.sid, preview['preview_token'])
+        self.assertTrue(result['changed'])
+        self.assertTrue(self.home.exists('backups/transactions/' + result['transaction'] + '.json'))
+        after = monitor.load(self.home, self.m)
+        old = next(iter(before['streams'].values()))
+        new = next(iter(after['streams'].values()))
+        self.assertEqual({k:v for k,v in old.items() if k != 'device'}, {k:v for k,v in new.items() if k != 'device'})
+        self.assertEqual(new['device'], self.path.stat().st_dev)
+        self.message('决定 after migration')
+        self.scan()
+        self.assertEqual(self.report()['pending_messages'], 3)
+
+    def test_source_device_rebind_rejects_stale_preview_and_changed_source(self):
+        self.device_mismatch()
+        preview = source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        monitor.configure(self.home, self.m, self.project, warning=75)
+        before = self.home.snapshot()
+        with self.assertRaises(SafetyError):
+            source_rebind.rebind(self.tree, self.home, self.sid, preview['preview_token'])
+        self.assertEqual(before, self.home.snapshot())
+        self.path.write_bytes(self.path.read_bytes().replace(b'fixture one', b'fixture TWO'))
+        with self.assertRaises(SafetyError):
+            source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+
+    def test_source_device_rebind_rolls_back_on_failure(self):
+        self.device_mismatch()
+        preview = source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        old = self.home.read(monitor.location(self.m))
+        put = Transaction.put
+        def fail_after_put(tx, *args, **kw):
+            put(tx, *args, **kw)
+            raise RuntimeError('injected failure')
+        with patch.object(Transaction, 'put', fail_after_put):
+            with self.assertRaises(RuntimeError):
+                source_rebind.rebind(self.tree, self.home, self.sid, preview['preview_token'])
+        self.assertEqual(old, self.home.read(monitor.location(self.m)))
+
+    def test_source_rebind_cli_obeys_project_lock(self):
+        self.device_mismatch()
+        preview = source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        old = self.home.read(monitor.location(self.m))
+        opts = ['--project', str(self.project), '--home', str(self.home.root), '--session-id', self.sid]
+        with lock(self.home, self.project):
+            result = subprocess.run([sys.executable, '-B', '-m', 'chorotheia', 'source-rebind', *opts,
+                                     '--expected-preview', preview['preview_token']], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('writer holds', result.stderr)
+        self.assertEqual(old, self.home.read(monitor.location(self.m)))
+
+    def test_source_rebind_refuses_missing_evidence_and_missing_token(self):
+        self.enable()
+        with self.assertRaises(SafetyError):
+            source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        self.message('决定 fixture')
+        self.scan()
+        data = monitor.load(self.home, self.m)
+        stream = next(iter(data['streams'].values()))
+        stream['device'] += 1
+        stream['gap'] = True
+        monitor.save(self.home, self.m, data, self.project)
+        with self.assertRaises(SafetyError):
+            source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        stream['gap'] = False
+        data = monitor.load(self.home, self.m)
+        next(iter(data['streams'].values()))['gap'] = False
+        monitor.save(self.home, self.m, data, self.project)
+        with self.assertRaises(SafetyError):
+            source_rebind.rebind(self.tree, self.home, self.sid)
+
+    def test_hook_diagnostics_records_completion_and_snapshot_without_payload(self):
+        payload = {'cwd': str(self.project), 'session_id': self.sid, 'secret': 'private-payload-marker'}
+        run_hook(self.home, 'codex', 'Stop', payload)
+        report = hook_diagnostics.read(self.home, self.m)
+        event = next(iter(report['events'].values()))
+        self.assertEqual(event['state'], 'completed')
+        self.assertTrue(event['snapshot_written'])
+        self.assertIn('not authenticated', event['origin'])
+        self.assertNotIn('private-payload-marker', json.dumps(report))
+        self.assertNotIn(self.sid, json.dumps(report))
+
+    def test_diagnostic_failure_never_blocks_hook(self):
+        original = self.home.write
+        def fail_diagnostics(path, *args, **kwargs):
+            if path.endswith('/hook-diagnostics.json'):
+                raise OSError('fixture')
+            return original(path, *args, **kwargs)
+        with patch.object(self.home, 'write', side_effect=fail_diagnostics):
+            self.assertEqual(run_hook(self.home, 'codex', 'Stop', {'cwd': str(self.project)}), {})
+
     def test_prospective_binding_does_not_claim_old_history_reviewed(self):
         self.message('旧的决定')
         self.enable()
@@ -135,6 +242,51 @@ class MonitorTests(unittest.TestCase):
         self.message('下一步验证')
         self.scan()
         self.assertEqual(self.report()['pending_messages'], 1)
+
+    def test_paged_discussion_review_preserves_unread_and_new_messages(self):
+        self.enable()
+        for i in range(53):
+            self.message('决定阶段 ' + str(i))
+        self.scan()
+        page = monitor.discussion_page(self.home, self.m, self.project, self.sid, 20)
+        self.assertEqual(len(page['messages']), 20)
+        self.assertEqual(page['remaining_messages'], 33)
+        self.cp(review_discussion=[page['review_token']])
+        self.assertEqual(self.report()['pending_messages'], 33)
+        self.message('决定新增')
+        self.scan()
+        with self.assertRaises(SafetyError):
+            self.cp(review_discussion=[page['review_token']])
+        page = monitor.discussion_page(self.home, self.m, self.project, self.sid, 100)
+        self.assertEqual(len(page['messages']), 34)
+        self.cp(review_discussion=[page['review_token']])
+        self.assertEqual(self.report()['pending_messages'], 0)
+
+    def test_paged_review_command_line(self):
+        self.enable()
+        self.message('决定 first')
+        self.message('决定 second')
+        self.scan()
+        base = [sys.executable, '-B', '-m', 'chorotheia']
+        opts = ['--project', str(self.project), '--home', str(self.home.root)]
+        result = subprocess.run(base + ['monitor', '--session-id', self.sid, '--page-size', '1'] + opts,
+                                capture_output=True, text=True, check=True)
+        page = json.loads(result.stdout)
+        self.assertEqual(page['remaining_messages'], 1)
+        subprocess.run(base + ['checkpoint', '--summary', 'Reviewed first message', '--review-discussion',
+                               page['review_token']] + opts, capture_output=True, text=True, check=True)
+        self.assertEqual(self.report()['pending_messages'], 1)
+
+    def test_segment_refuses_changed_source_without_mutating_review(self):
+        self.enable()
+        self.message('决定旧值')
+        self.message('决定结尾')
+        self.scan()
+        page = monitor.discussion_page(self.home, self.m, self.project, self.sid, 1)
+        self.path.write_bytes(self.path.read_bytes().replace('旧值'.encode(), '新值'.encode()))
+        with self.assertRaises(SafetyError):
+            self.cp(review_discussion=[page['review_token']])
+        self.assertEqual(self.report()['pending_messages'], 2)
 
     def test_stale_review_token_cannot_acknowledge_new_messages(self):
         self.enable()

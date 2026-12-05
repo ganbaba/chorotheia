@@ -1,6 +1,12 @@
 # 测试与验证范围
 
-2026-11-27，macOS arm64、Python 3.9.6。v1.2.0 运行 **153 项测试，全部通过**，无失败、错误或跳过（此前 117 项、本地路径迁移 12 项、超长扫描 8 项、本次恢复 14 项及 1.1 前驱迁移 2 项）。测试仅操作临时项目和临时配置目录，使用标准库、本地进程和合成 Agent 输入；不发送真实模型请求。
+v1.3.0 发布前在 macOS arm64、Python 3.9.6 的隔离临时项目和配置目录运行 **188 项测试，全部通过**。涵盖 v1.2.0 项目及全局安装升级、旧版保留、来源事务迁移、分页核对和 Hook 诊断；机器可读结果见 verification.json。云端工作流结果以实际运行状态为准。
+
+2026-12-06，设备号显式迁移的隔离完整套件共 186 项通过，覆盖预览、过期令牌、来源变化、锁冲突、单/双文件回滚和已绑定会话迁移。随后在一个本机聊天上完成只读预览、事务迁移、备份前像哈希校验、继续扫描及只读分页；未确认原有待核对讨论。实际来源验证的摘要不证明整个转录从未改变。
+
+2026-12-06 的本地开发改进：179 项完整套件通过，覆盖审计、讨论分页、父子项目隔离和 Hook 诊断；随后增加 CLI 分页和检查点确认用例，监测专项 45 项通过。上述均为隔离夹具；实际聊天来源设备号与既有记录不符，真实来源分页按设计拒绝，未修改游标。
+
+2026-12-04，macOS arm64、Python 3.9.6。本地会话绑定维护实现运行 **172 项测试，全部通过**，无失败、错误或跳过（已发布 v1.2.0 的 153 项及本次会话绑定 19 项）。本地维护改进尚未更新现有发布附件。测试使用临时项目、配置目录及合成原生事件，不启动真实模型请求。
 
 机器可读记录见 [verification.json](verification.json)。含个人绝对路径的本机安装记录、备份、原生探测输出和项目记忆未公开。
 
@@ -13,6 +19,8 @@
 POSIX 锁仅约束合作写者，不能消除外部编辑器最终检查与替换/删除之间的极小竞态；敏感过滤是启发式；未知旧格式和缺少本机所有权凭据的可移植记忆有明确限制。详见 [操作说明](OPERATIONS.md)。
 
 本次恢复回归覆盖下一轮提示注入、同一失败去重、压缩与启动重载、只读有界计划、失败与讨论独立确认、过期令牌、排除工具记录后的稳定令牌、恢复确认事务回滚、自动快照不可确认恢复、编辑过的检查点保留、监测关闭时降级和低预算优先加载。v1.1.0 全局及项目迁移分别验证旧程序、私有观察和检查点保留。Skill 通过官方 quick_validate；验证依赖仅在临时目录安装，不属于 CLI 运行依赖。
+
+会话绑定回归覆盖预览零写入、重复绑定边界不移动、父会话到子项目的 L0/L1 与阶段快照、绑定前隐私边界、兄弟上下文过滤、既有核对位置保留、额度与失败恢复、项目冲突、原始凭据缺失、失效映射不回退、源替换与锚点改写、路径/软硬链接/部分记录拒绝、解绑与消失目录、原子回滚及会话锁竞争、原生续段文件名和元数据 ID 校验、损坏私有 JSON 拒绝，以及 8 来源上限不被静默绕过。
 
 | # | 测试名称 | 结果 |
 |---|---|---|
@@ -169,3 +177,22 @@ POSIX 锁仅约束合作写者，不能消除外部编辑器最终检查与替�
 | 151 | test_second_move_uses_committed_relocation_provenance | passed |
 | 152 | test_source_receipt_requires_exact_committed_bytes | passed |
 | 153 | test_subsequent_checkpoint_does_not_break_repeat_relocation | passed |
+| 154 | test_atomic_bind_monitor_rollback_and_session_lock_conflict | passed |
+| 155 | test_binding_alone_does_not_enable_monitoring_or_cross_session_routing | passed |
+| 156 | test_binding_cannot_evict_eight_existing_discussion_sources | passed |
+| 157 | test_binding_is_prospective_and_filters_sibling_context | passed |
+| 158 | test_binding_preserves_pending_messages_review_baseline_and_backlog | passed |
+| 159 | test_bound_parent_quota_and_failure_recovery_reach_child | passed |
+| 160 | test_cli_discovery_bind_status_and_unbind | passed |
+| 161 | test_conflicting_project_binding_refused_without_writes | passed |
+| 162 | test_invalid_hook_scope_never_falls_back_to_another_project | passed |
+| 163 | test_invalid_stored_cursor_rejected_before_source_read | passed |
+| 164 | test_malformed_binding_json_is_rejected_without_source_access | passed |
+| 165 | test_native_continuation_filename_requires_logical_metadata_identity | passed |
+| 166 | test_parent_prompt_restores_child_and_stop_checkpoints_only_child | passed |
+| 167 | test_preview_zero_writes_and_repeated_bind_keeps_boundary | passed |
+| 168 | test_source_boundary_rewrite_refused_even_when_header_unchanged | passed |
+| 169 | test_source_replacement_preserved_and_binding_marked_invalid | passed |
+| 170 | test_unbind_retains_memory_monitor_and_can_disable_vanished_root | passed |
+| 171 | test_unrelated_project_scope_and_imported_ownership_refused | passed |
+| 172 | test_unsafe_transcript_paths_links_ids_and_partial_records_refused | passed |

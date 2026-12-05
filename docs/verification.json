@@ -1,8 +1,8 @@
 {
-  "version": "1.2.0",
-  "date": "2026-11-27",
+  "version": "1.3.0",
+  "date": "2026-12-06",
   "test_environment": "macOS arm64, Python 3.9.6; isolated temporary projects/config homes",
-  "tests_run": 153,
+  "tests_run": 188,
   "failures": 0,
   "errors": 0,
   "skipped": 0,
@@ -10,614 +10,942 @@
   "results": [
     {
       "test": "test_actual_process_exit_recovery",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_agent_file_conflict_uses_fallback",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_all_conflict_paths_preserved",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_ambiguous_crash_record_is_preserved",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_atomic_publish_never_overwrites",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_checkpoint_restore_preserves_task",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_cli_end_to_end_commands",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_compact_and_recall_retain_history",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_compare_and_swap_rejects_stale_update",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_crash_journal_blocks_then_recovers",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_cross_process_exclusive_lock",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_dry_run_missing_home_not_created",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_dry_run_zero_project_and_home_writes",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_exclusive_same_bytes_failure_never_deletes_existing",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_explicit_new_refuses_nonempty",
+      "suite": "test_acceptance.Acceptance",
+      "status": "passed"
+    },
+    {
+      "test": "test_fast_status_skips_original_tree_and_large_baseline",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_foreign_agent_namespace",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_full_project_uninstall_removes_only_owned",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_git_dirty_staged_untracked_and_index_unchanged",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_handoff_preserves_existing_controller_and_business",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_history_evidence_separates_unknown",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_hook_auto_init_can_be_disabled",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_hook_git_auto_init",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_hooks_non_git_uninitialized_noop",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_init_external_change_triggers_integrity_rollback",
+      "suite": "test_acceptance.Acceptance",
+      "status": "passed"
+    },
+    {
+      "test": "test_large_and_damaged_baseline_do_not_hide_audit_state",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_lock_symlink_refused",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_manifest_path_escape_refused",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_missing_checkpoint_recovered_from_verified_history",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_modified_manifest_untrusted_ownership_refused",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_modified_memory_blocked_then_explicitly_adopted",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_native_hook_payload_adapters",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_new_init_structure_and_integrity",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_parent_symlink_injection_refused",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_path_traversal_and_symlink_root_refused",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_private_state_outside_repo",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_project_uninstall_preserves_original_and_modified",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_receipt_rolls_back_with_manifest",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_repeated_init_exact_idempotence",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_restore_budget_and_secret_redaction",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_retrofit_preserves_existing_bytes_and_modes",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_rollback_preserves_concurrent_external_edit",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_schema_upgrade_backed_up_and_idempotent",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_sensitive_patterns",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_symlink_leaf_and_hardlink_refused",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_symlink_namespace_does_not_escape",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_transaction_failure_rolls_back_only_ours",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_universal_handoff_protocol_export_exact_shape",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_untrusted_unsupported_protocol_ids_refused",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_version_1_0_project_upgrade_preserves_checkpoint",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_version_1_1_project_upgrade_preserves_checkpoint",
+      "suite": "test_acceptance.Acceptance",
+      "status": "passed"
+    },
+    {
+      "test": "test_version_1_2_project_upgrade_preserves_checkpoint",
+      "suite": "test_acceptance.Acceptance",
       "status": "passed"
     },
     {
       "test": "test_existing_hook_configuration_is_not_overwritten",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_global_previews_do_not_open_write_locks",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_global_uninstall_dry_run_zero_change",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_hook_configs_use_native_schemas_and_escaped_launcher",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_install_backups_preserves_configs_launcher_and_sandbox_uninstall",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_install_collision_refused",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_install_dry_run_creates_nothing",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_installer_failure_cleans_new_registrations_only",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_invalid_maintenance_bundle_preserves_installation",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_local_maintenance_upgrade_is_hashed_backed_up_and_idempotent",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_maintenance_update_carries_license_and_preserves_user_edits",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_private_home_permissions_enforced",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_version_1_0_global_upgrade_switches_launcher_and_preserves_state",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_version_1_1_global_upgrade_retains_old_release_and_monitor",
+      "suite": "test_acceptance.InstallationAcceptance",
+      "status": "passed"
+    },
+    {
+      "test": "test_version_1_2_global_upgrade_retains_old_release_and_monitor",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_version_upgrade_refuses_modified_launcher",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_version_upgrade_rollback_restores_executable_permissions",
+      "suite": "test_acceptance.InstallationAcceptance",
       "status": "passed"
     },
     {
       "test": "test_cli_goal_phase_and_freshness",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_complete_sentences_and_atomic_command_entries",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_corrupt_and_edited_checkpoints_cannot_claim_reviewed",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_discussion_phase_requires_explicit_completion",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_first_items_reserved_before_extra_next_steps",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_head_movement_detected_even_when_tree_matches",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_large_changes_and_external_symlinks_do_not_get_read",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_legacy_and_initial_snapshots_never_become_reviewed",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_long_chinese_summary_cannot_hide_next_blocker_decision_or_test",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_memory_writes_do_not_invalidate_review",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_non_git_review_remains_explicit_but_coverage_unknown",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_review_preview_does_not_change_stage_or_private_receipt",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_same_dirty_status_content_changes_require_review",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_snapshot_preserves_goal_completed_phase_and_test_reports",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_tiny_budgets_keep_safety_source_and_omission_notice",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_unsafe_or_sensitive_changed_content_is_unknown",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_untracked_content_and_staging_changes_detected",
+      "suite": "test_continuity.Continuity",
       "status": "passed"
     },
     {
       "test": "test_acknowledgement_rolls_back_if_checkpoint_transaction_fails",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_busy_observation_hook_does_not_block_tools_or_write_state",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_checkpoint_without_review_keeps_discussion_pending",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_cli_configuration_and_preview_zero_writes",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_diagnostic_failure_never_blocks_hook",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_disabled_monitor_does_not_open_untrusted_transcript",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_duplicate_events_do_not_duplicate_messages",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_exact_review_token_clears_only_acknowledged_discussion",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_exhausted_quota_before_request_snapshots_known_notes",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_explicit_quota_refresh_does_not_start_a_model",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_failed_request_still_snapshots_when_transcript_is_unsafe",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_failure_acknowledgement_requires_explicit_token",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_failure_snapshot_preserves_notes_and_marks_unsummarized_without_model",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_fixed_scan_resumes_old_error_without_resetting_review_or_failure",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_hook_additional_context_is_advisory_and_not_a_block",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_hook_diagnostics_records_completion_and_snapshot_without_payload",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_large_partial_record_waits_for_newline_without_duplicate_discussion",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_large_tool_output_does_not_hide_quota_hook_reminders",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_large_visible_message_retains_offsets_and_needs_explicit_review",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_maintenance_adds_events_without_touching_existing_definitions_or_trust",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_maintenance_preserves_modified_native_hooks",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_malformed_long_record_does_not_hide_later_quota_or_import_unknown_context",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_malformed_source_remains_pending_and_cannot_be_acknowledged",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_native_rpc_sends_only_initialize_and_rate_limit_read",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_native_rpc_timeout_is_bounded_and_process_is_reaped",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_other_project_context_is_not_imported",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_over_cap_drain_still_refuses_cursor_anchor_rewrite",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_over_cap_partial_record_keeps_drain_state_until_terminated",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_over_cap_record_drains_with_explicit_gap_and_later_quota",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_oversized_hook_event_is_diagnostic_not_blocking",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_paged_discussion_review_preserves_unread_and_new_messages",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_paged_review_command_line",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_partial_record_is_not_consumed_until_newline",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_path_identity_symlink_and_hardlink_refused",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_private_candidates_never_enter_project_checkpoint",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_prospective_binding_does_not_claim_old_history_reviewed",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_quota_passive_observation_and_notice_deduplication",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_segment_refuses_changed_source_without_mutating_review",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_source_device_rebind_preview_transaction_and_scan",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_source_device_rebind_rejects_stale_preview_and_changed_source",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_source_device_rebind_rolls_back_on_failure",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_source_rebind_cli_obeys_project_lock",
+      "suite": "test_monitor.MonitorTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_source_rebind_refuses_missing_evidence_and_missing_token",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_stale_missing_reset_and_invalid_quota_are_unknown",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_stale_private_state_write_preserves_external_change",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_stale_review_token_cannot_acknowledge_new_messages",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_thresholds_both_windows_and_multiple_buckets",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_truncation_and_anchor_rewrite_preserve_cursor",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_visible_only_candidates_have_source_offsets_and_redaction",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_warning_and_pending_discussion_survive_restore_budget",
+      "suite": "test_monitor.MonitorTests",
       "status": "passed"
     },
     {
       "test": "test_automatic_snapshot_cannot_acknowledge_recovery",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_compaction_reloads_recovery_even_after_delivery",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_edited_checkpoint_preserved_and_recovery_does_not_claim_completion",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_monitor_disabled_does_not_start_recovery_or_any_model",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_new_failure_after_recovery_delivers_a_new_plan",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_next_prompt_delivers_plan_once_and_keeps_failure_pending",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_normal_open_phase_and_discussion_do_not_trigger_full_recovery",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_recover_cli_is_read_only_and_bounded",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_recovery_marker_survives_small_restore_budget",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_recovery_result_and_failure_ack_roll_back_together",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_recovery_token_rejects_new_source_or_git_changes",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_recovery_without_result_tests_or_current_token_refused",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_tool_only_cursor_advances_do_not_invalidate_recovery_token",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_verified_recovery_checkpoint_acknowledges_failure_only",
+      "suite": "test_recovery.RecoveryTests",
       "status": "passed"
     },
     {
       "test": "test_archives_are_deterministic_and_private_state_excluded",
+      "suite": "test_release.ReleaseTests",
       "status": "passed"
     },
     {
       "test": "test_existing_tag_cannot_be_retargeted",
+      "suite": "test_release.ReleaseTests",
       "status": "passed"
     },
     {
       "test": "test_manifest_traversal_and_symlink_are_refused",
+      "suite": "test_release.ReleaseTests",
       "status": "passed"
     },
     {
       "test": "test_source_and_standalone_skill_archives_carry_the_license",
+      "suite": "test_release.ReleaseTests",
       "status": "passed"
     },
     {
       "test": "test_tampered_source_is_refused",
+      "suite": "test_release.ReleaseTests",
       "status": "passed"
     },
     {
       "test": "test_altered_manifest_or_memory_cannot_be_adopted",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_existing_previous_root_is_not_treated_as_move",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_failure_rolls_back_both_bindings",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_import_without_real_private_receipt_is_refused",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_missing_or_uncommitted_journal_is_refused",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_occupied_destination_receipt_is_preserved",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_pending_old_transaction_prevents_relocation",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_preview_has_zero_project_and_private_writes",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_real_receipt_relocation_preserves_all_project_bytes",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_second_move_uses_committed_relocation_provenance",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_source_receipt_requires_exact_committed_bytes",
+      "suite": "test_relocation.Relocation",
       "status": "passed"
     },
     {
       "test": "test_subsequent_checkpoint_does_not_break_repeat_relocation",
+      "suite": "test_relocation.Relocation",
+      "status": "passed"
+    },
+    {
+      "test": "test_atomic_bind_monitor_rollback_and_session_lock_conflict",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_binding_alone_does_not_enable_monitoring_or_cross_session_routing",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_binding_cannot_evict_eight_existing_discussion_sources",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_binding_is_prospective_and_filters_sibling_context",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_binding_preserves_pending_messages_review_baseline_and_backlog",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_bound_parent_quota_and_failure_recovery_reach_child",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_cli_discovery_bind_status_and_unbind",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_conflicting_project_binding_refused_without_writes",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_device_rebind_updates_bound_session_and_monitor_together",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_invalid_hook_scope_never_falls_back_to_another_project",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_invalid_stored_cursor_rejected_before_source_read",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_malformed_binding_json_is_rejected_without_source_access",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_native_continuation_filename_requires_logical_metadata_identity",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_parent_prompt_restores_child_and_stop_checkpoints_only_child",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_preview_zero_writes_and_repeated_bind_keeps_boundary",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_segment_review_preserves_binding_scope_and_unread_messages",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_source_boundary_rewrite_refused_even_when_header_unchanged",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_source_replacement_preserved_and_binding_marked_invalid",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_unbind_retains_memory_monitor_and_can_disable_vanished_root",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_unrelated_project_scope_and_imported_ownership_refused",
+      "suite": "test_sessions.SessionTests",
+      "status": "passed"
+    },
+    {
+      "test": "test_unsafe_transcript_paths_links_ids_and_partial_records_refused",
+      "suite": "test_sessions.SessionTests",
       "status": "passed"
     }
   ]

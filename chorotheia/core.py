@@ -115,7 +115,7 @@ def checkpoint(tree, home, summary, next_steps=(), decisions=(), errors=(), test
                            'result': recovery_result, 'reviewed_at': stamp,
                            'evidence': 'Agent/operator review; not independently verified by Chorotheia'}
     tokens = list(review_discussion) + recovery_tokens
-    reviewed_tokens = monitor.acknowledge(monitor_data, tokens) if tokens else []
+    reviewed_tokens = monitor.acknowledge(monitor_data, tokens, home, m, tree.root) if tokens else []
     observation = monitor.public(monitor_data)
     stage = current.get('phase')
     if phase_state is not None and phase_state not in {'open', 'complete'}:
@@ -174,7 +174,7 @@ def checkpoint(tree, home, summary, next_steps=(), decisions=(), errors=(), test
     return {"checkpoint": cp, "transaction": tx.id, "freshness": assess(tree, m, cp, observed, observation)}
 
 
-def audit(tree, home=None):
+def audit(tree, home=None, full=True):
     m, rel, mh = require(tree)
     drift, missing, unsafe = [], [], []
     for p, expected in m["managed"].items():
@@ -196,17 +196,22 @@ def audit(tree, home=None):
             own = "missing_or_changed"
         interrupted = [j["id"] for j in pending(home, tree.root)]
     original = {"checked": False}
-    if home:
+    if home and full:
         try:
-            baseline = json.loads(home.read("projects/" + m["project_id"] + "/initial-integrity.json"))
+            from .integrity import compare
             current = tree.snapshot()
-            # Later business work is expected. Report drift; never restore it.
-            changes = [p for p, sig in baseline["entries"].items() if current.get(p) != sig]
+            changes = compare(home, "projects/" + m["project_id"] + "/initial-integrity.json", current)
             original = {"checked": True, "changed_since_init": changes, "count": len(changes),
                         "note": "Later user work is allowed; Chorotheia never restores business files"}
         except FileNotFoundError:
-            pass
-    return clean({"ok": not (drift or missing or unsafe or interrupted or own == "missing_or_changed"),
+            original = {"checked": False, "reason": "initial integrity baseline missing"}
+        except (SafetyError, OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+            original = {"checked": False, "reason": "initial integrity audit unavailable", "error": type(error).__name__}
+    elif not full:
+        original = {"checked": False, "reason": "fast status; run audit for original integrity"}
+    return clean({"ok": not (drift or missing or unsafe or interrupted or own == "missing_or_changed") and
+                        (not full or home is None or original.get("checked", False)),
+                  "audit_complete": bool(full and original.get("checked")),
                   "version": m["version"], "base": m["base"], "modified_memory": drift,
                   "missing": missing, "unsafe": unsafe, "ownership": own, "pending_transactions": interrupted,
                   "original_integrity": original, "manifest_sha256": mh})
@@ -391,8 +396,8 @@ def upgrade(tree, home, dry_run=False):
     receipt(tree, home, m, mh)
     if m["schema"] == 1 and m["version"] == __version__:
         return {"changed": False, "version": __version__}
-    if m['schema'] != 0 and not (m['schema'] == 1 and m['version'] in {'1.0.0', '1.1.0'} and __version__ == '1.2.0'):
-        raise SafetyError("Only documented schema 0 -> 1 and version 1.0.0/1.1.0 -> 1.2.0 migrations supported")
+    if m['schema'] != 0 and not (m['schema'] == 1 and m['version'] in {'1.0.0', '1.1.0', '1.2.0'} and __version__ == '1.3.0'):
+        raise SafetyError("Only documented schema 0 -> 1 and version 1.0.0/1.1.0/1.2.0 -> 1.3.0 migrations supported")
     if dry_run:
         return {"dry_run": True, "from_schema": m['schema'], "to_schema": 1,
                 "from_version": m['version'], "to_version": __version__}

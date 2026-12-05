@@ -14,7 +14,7 @@ def parser():
     p = argparse.ArgumentParser(description="Chorotheia portable local agent memory (no source recovery)")
     p.add_argument("--version", action="version", version=__version__)
     subs = p.add_subparsers(dest="command", required=True)
-    for cmd in ["init", "retrofit", "checkpoint", "restore", "recover", "handoff", "recall", "compact", "status", "audit", "repair", "doctor", "upgrade", "uninstall", "hook", "monitor"]:
+    for cmd in ["init", "retrofit", "checkpoint", "restore", "recover", "session", "source-rebind", "handoff", "recall", "compact", "status", "audit", "repair", "doctor", "upgrade", "uninstall", "hook", "monitor"]:
         s = subs.add_parser(cmd)
         s.add_argument("--project", default=".")
         s.add_argument("--home", default=os.environ.get("CHOROTHEIA_HOME", str(Path.home() / ".chorotheia")))
@@ -67,8 +67,19 @@ def parser():
             s.add_argument('--transcript')
             s.add_argument('--include-existing', action='store_true', help='First binding only; bounded history scan, no automatic acknowledgement')
             s.add_argument('--details', action='store_true')
+            s.add_argument('--page-size', type=int, help='Read and verify the first 1..100 pending messages for --session-id')
             s.add_argument('--refresh-quota', action='store_true')
             s.add_argument('--codex-binary', help='Absolute native codex executable for explicit read-only quota RPC')
+        if cmd == 'session':
+            s.add_argument('action', choices=['bind', 'status', 'unbind'])
+            s.add_argument('--session-id', required=True)
+            s.add_argument('--transcript', help='Absolute native rollout; otherwise discover an unambiguous matching file')
+            s.add_argument('--enable-monitor', action='store_true', help='Explicitly enable private discussion/quota observation for the bound project')
+            s.add_argument('--quota-warning', type=float)
+            s.add_argument('--quota-critical', type=float)
+        if cmd == 'source-rebind':
+            s.add_argument('--session-id', required=True)
+            s.add_argument('--expected-preview', help='Exact token from a current dry-run')
         if cmd in ["uninstall", "upgrade"]:
             s.add_argument("--global-install", action="store_true")
         if cmd == "upgrade":
@@ -78,9 +89,46 @@ def parser():
 
 def dispatch(args):
     cmd = args.command
+    if cmd == 'source-rebind':
+        import contextlib
+        from . import sessions, source_rebind
+        with contextlib.ExitStack() as stack:
+            home = stack.enter_context(Tree(args.home, private=True))
+            if not args.dry_run:
+                stack.enter_context(lock(home, sessions.lock_key(args.session_id)))
+            tree = stack.enter_context(Tree(args.project))
+            if not args.dry_run:
+                stack.enter_context(lock(home, tree.root))
+            return source_rebind.rebind(tree, home, args.session_id, args.expected_preview, args.dry_run)
     if cmd == "doctor":
         from .doctor import inspect
-        return inspect()
+        result = inspect()
+        try:
+            from . import hook_diagnostics
+            with Tree(args.project) as tree:
+                m, _, _ = core.require(tree)
+                if Path(args.home).exists():
+                    with Tree(args.home, private=True) as private_home:
+                        result['project_hooks'] = hook_diagnostics.read(private_home, m)
+                else:
+                    result['project_hooks'] = hook_diagnostics.read(None, m)
+        except (OSError, SafetyError, ValueError, KeyError):
+            result['project_hooks'] = {'state': 'unknown', 'reason': 'project or diagnostic state unavailable'}
+        return result
+    if cmd == 'session':
+        from . import sessions
+        readonly = args.action == 'status' or args.dry_run
+        if not Path(args.home).exists() and readonly:
+            if args.action == 'status':
+                return sessions.status(None, args.session_id)
+            raise SafetyError('No private installation/ownership evidence for session binding')
+        with Tree(args.home, create=not readonly, private=True) as home:
+            if args.action == 'status':
+                return sessions.status(home, args.session_id)
+            if args.action == 'unbind':
+                return sessions.unbind(home, args.project, args.session_id, args.dry_run)
+            return sessions.bind(home, args.project, args.session_id, args.transcript, args.enable_monitor,
+                                 args.quota_warning, args.quota_critical, args.dry_run)
     if cmd in ["uninstall", "upgrade"] and args.global_install:
         from .installation import uninstall_global, upgrade_global
         return uninstall_global(args.home, args.dry_run) if cmd == "uninstall" else upgrade_global(args.home, args.dry_run, args.source)
@@ -157,6 +205,10 @@ def dispatch(args):
                 if cmd == 'monitor':
                     from . import monitor
                     m, _, _ = core.require(tree, home, writable=not read_only)
+                    if args.page_size is not None:
+                        if not read_only or args.dry_run:
+                            raise SafetyError('Discussion page is read-only and cannot be combined with monitor changes')
+                        return monitor.discussion_page(home, m, tree.root, args.session_id, args.page_size)
                     if args.dry_run:
                         monitor.configure(home, m, tree.root, args.monitor_enabled, args.quota_warning,
                                           args.quota_critical, dry_run=True)
@@ -178,13 +230,18 @@ def dispatch(args):
                 if cmd == "compact":
                     return core.compact(tree, home, args.keep, args.dry_run)
                 if cmd in {"status", "audit"}:
-                    report = core.audit(tree, home)
+                    report = core.audit(tree, home, full=(cmd == "audit"))
                     if cmd == "status":
                         m, _, _ = core.require(tree)
                         report.update(paths=m["paths"], git=git_state(tree.root), conflicts_preserved=m.get("conflicts_preserved", []))
                         from . import monitor
                         report['monitor'] = monitor.public(monitor.load(home, m))
                         report['freshness'] = core.assess(tree, m, monitoring=report['monitor'])
+                        from . import hook_diagnostics
+                        try:
+                            report['hook_diagnostics'] = hook_diagnostics.read(home, m)
+                        except (OSError, SafetyError, ValueError, KeyError):
+                            report['hook_diagnostics'] = {'state': 'unknown', 'reason': 'diagnostic state unavailable'}
                     return report
                 if cmd == "repair":
                     return core.repair(tree, home, args.dry_run, args.adopt, args.rollback, args.rebind_from)

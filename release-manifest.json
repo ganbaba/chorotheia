@@ -1,7 +1,7 @@
 {
   "name": "Chorotheia",
-  "version": "1.2.0",
-  "tag": "v1.2.0",
+  "version": "1.3.0",
+  "tag": "v1.3.0",
   "tagline": "Memory beyond context.",
   "collaboration_tagline": "One memory. Any agent.",
   "positioning": "Universal Agent Context & Memory System",
@@ -10,7 +10,7 @@
     "CONTINUITY",
     "COLLABORATION"
   ],
-  "release_date": "2026-11-27",
+  "release_date": "2026-12-06",
   "files": [
     ".github/workflows/release.yml",
     ".gitignore",
@@ -31,12 +31,16 @@
     "chorotheia/core.py",
     "chorotheia/doctor.py",
     "chorotheia/guard.py",
+    "chorotheia/hook_diagnostics.py",
     "chorotheia/installation.py",
+    "chorotheia/integrity.py",
     "chorotheia/memory.py",
     "chorotheia/monitor.py",
     "chorotheia/quota.py",
     "chorotheia/recovery.py",
     "chorotheia/relocation.py",
+    "chorotheia/sessions.py",
+    "chorotheia/source_rebind.py",
     "docs/ARCHITECTURE.md",
     "docs/OPERATIONS.md",
     "docs/TESTING.md",
@@ -52,7 +56,8 @@
     "tests/test_monitor.py",
     "tests/test_recovery.py",
     "tests/test_release.py",
-    "tests/test_relocation.py"
+    "tests/test_relocation.py",
+    "tests/test_sessions.py"
   ],
   "license": "MIT"
 }

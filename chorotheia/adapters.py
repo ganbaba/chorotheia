@@ -37,6 +37,15 @@ def hook_configs(launcher):
 
 
 def run_hook(home, agent, event, payload):
+    from . import sessions
+    sid = payload.get('session_id')
+    if agent == 'codex' and isinstance(sid, str):
+        with lock(home, sessions.lock_key(sid)):
+            return _run_hook(home, agent, event, payload)
+    return _run_hook(home, agent, event, payload)
+
+
+def _run_hook(home, agent, event, payload):
     if event not in CAPABILITIES[agent]["documented_events"]:
         raise SafetyError("Unsupported lifecycle event for this adapter")
     settings = {"auto_init": "git-project-session-start", "initial_budget": 2400}
@@ -60,10 +69,25 @@ def run_hook(home, agent, event, payload):
     if not isinstance(raw, str) or not os.path.isabs(raw):
         return {}
     path = Path(raw)
+    binding = None
+    if agent == 'codex' and isinstance(payload.get('session_id'), str):
+        from . import sessions
+        try:
+            binding = sessions.active(home, payload['session_id'], cwd=raw,
+                                      transcript=payload.get('transcript_path'))
+        except (SafetyError, OSError, ValueError, KeyError, TypeError):
+            text = ('Chorotheia session binding unavailable: run session status for this session; '
+                    'no project was changed and native cwd routing was not used as fallback.\n')
+            if event in {'SessionStart', 'PostCompact', 'UserPromptSubmit', 'PostToolUse'}:
+                return {'systemMessage': text, 'hookSpecificOutput': {'hookEventName': event, 'additionalContext': text}}
+            print(text, file=sys.stderr)
+            return {}
+        if binding:
+            path = Path(binding['project'])
     if path == Path.home() or path == home.root or path == Path("/"):
         return {}
     top = git(path, "rev-parse", "--show-toplevel")
-    if top:
+    if top and not binding:
         path = Path(os.fsdecode(top).strip())
     # Prevent initializing in a handoff control plane, global config or hidden store.
     if any(p.startswith(".") for p in path.parts[1:]) or path in [Path.home(), Path("/")]:
@@ -80,60 +104,72 @@ def run_hook(home, agent, event, payload):
                 m, _, _ = require(tree)
             else:
                 return {}
-        from . import monitor
-        report = monitor.public(monitor.load(home, m))
-        if report['enabled'] and agent == 'codex':
-            require(tree, home, writable=True)
-            transcript = payload.get('transcript_path')
-            if transcript:
+        from .hook_diagnostics import observe
+        with observe(home, tree, m, agent, event, payload.get('session_id')):
+            from . import monitor
+            route = ''
+            if binding:
+                route = ('Chorotheia explicit session project (path data): ' + json.dumps(str(path), ensure_ascii=False) + '\n'
+                         'Use this absolute --project for memory commands. Native cwd/permissions are unchanged; preserve the current user request.\n')
+                if len(route.encode()) > 800:
+                    route = 'Chorotheia explicit project binding active; run session status --session-id ' + payload['session_id'] + ' for its absolute path. Native permissions unchanged.\n'
+            budget = settings['initial_budget'] - len(route.encode())
+            report = monitor.public(monitor.load(home, m))
+            if report['enabled'] and agent == 'codex':
+                require(tree, home, writable=True)
+                transcript = payload.get('transcript_path') or (binding['source']['path'] if binding else None)
+                if transcript:
+                    try:
+                        report = monitor.scan(home, m, path, payload.get('session_id'), transcript)
+                    except (SafetyError, OSError, ValueError):
+                        # Failure capture must still work when the source was rotated
+                        # or rejected. Never read an unsafe path to recover a summary.
+                        report = monitor.source_failure(home, m, path, payload.get('session_id'))
+                if event == 'PostModelRequest':
+                    report = monitor.model_outcome(home, m, path, payload)
+            warning = monitor.take_notice(home, m, path, event, report) if report['enabled'] else ''
+            recovery_text = ''
+            if agent == 'codex' and (start or event == 'UserPromptSubmit') and report.get('model_failure') and report['enabled']:
+                from .recovery import entry
                 try:
-                    report = monitor.scan(home, m, path, payload.get('session_id'), transcript)
+                    recovery_text = entry(home, m, tree, report, payload.get('session_id'),
+                                          budget=budget // 2 if start else budget,
+                                          force=start)
                 except (SafetyError, OSError, ValueError):
-                    # Failure capture must still work when the source was rotated
-                    # or rejected. Never read an unsafe path to recover a summary.
-                    report = monitor.source_failure(home, m, path, payload.get('session_id'))
-            if event == 'PostModelRequest':
-                report = monitor.model_outcome(home, m, path, payload)
-        warning = monitor.take_notice(home, m, path, event, report) if report['enabled'] else ''
-        recovery_text = ''
-        if agent == 'codex' and (start or event == 'UserPromptSubmit') and report.get('model_failure') and report['enabled']:
-            from .recovery import entry
-            try:
-                recovery_text = entry(home, m, tree, report, payload.get('session_id'),
-                                      budget=settings['initial_budget'] // 2 if start else settings['initial_budget'],
-                                      force=start)
-            except (SafetyError, OSError, ValueError):
-                recovery_text = ('Chorotheia recovery pending: checkpoint unavailable or changed. '
-                                 'Inspect audit and preserve existing files; no recovery has been acknowledged.\n')
-        if start:
-            text = recovery_text + restore(tree, m, settings["initial_budget"] - len(recovery_text.encode()), report)["text"]
-            if agent == "codex":
-                return {"hookSpecificOutput": {"hookEventName": "SessionStart" if event == "SessionStart" else "PostCompact", "additionalContext": text}}
-            if agent == "antigravity":
-                return {"injectSteps": [{"systemMessage": {"systemMessage": text}}]}
-            return {"additionalContext": text}
-        if event in {'UserPromptSubmit', 'PostToolUse'}:
-            if recovery_text:
-                # Recovery is a trusted procedure with untrusted evidence, not
-                # an execution block or automatic semantic acknowledgement.
-                return {'systemMessage': recovery_text,
-                        'hookSpecificOutput': {'hookEventName': event, 'additionalContext': recovery_text}}
-            if warning:
-                return {'systemMessage': warning, 'hookSpecificOutput': {'hookEventName': event, 'additionalContext': warning}}
-            return {}
-        if event == 'PreModelRequest' or (event == 'PostModelRequest' and payload.get('status') != 'failed'):
-            if warning:
-                print(warning, file=sys.stderr)  # Diagnostic only: never claim model-context injection.
-            if event != 'PreModelRequest' or report['quota']['state'] != 'exhausted':
+                    recovery_text = ('Chorotheia recovery pending: checkpoint unavailable or changed. '
+                                     'Inspect audit and preserve existing files; no recovery has been acknowledged.\n')
+            if start:
+                text = route + recovery_text + restore(tree, m, budget - len(recovery_text.encode()), report)["text"]
+                if agent == "codex":
+                    return {"hookSpecificOutput": {"hookEventName": "SessionStart" if event == "SessionStart" else "PostCompact", "additionalContext": text}}
+                if agent == "antigravity":
+                    return {"injectSteps": [{"systemMessage": {"systemMessage": text}}]}
+                return {"additionalContext": text}
+            if event in {'UserPromptSubmit', 'PostToolUse'}:
+                if binding and event == 'UserPromptSubmit':
+                    text = route + (recovery_text or restore(tree, m, budget, report)['text'])
+                    return {'systemMessage': text, 'hookSpecificOutput': {'hookEventName': event, 'additionalContext': text}}
+                if recovery_text:
+                    # Recovery is a trusted procedure with untrusted evidence, not
+                    # an execution block or automatic semantic acknowledgement.
+                    return {'systemMessage': recovery_text,
+                            'hookSpecificOutput': {'hookEventName': event, 'additionalContext': recovery_text}}
+                if warning:
+                    return {'systemMessage': route + warning, 'hookSpecificOutput': {'hookEventName': event, 'additionalContext': route + warning}}
                 return {}
-        # Snapshot known notes; don't pretend the hook can see or summarize live reasoning.
-        current = json.loads(tree.read(m["paths"]["checkpoint"]))
-        checkpoint(tree, home, current.get("summary", "Unknown"),
-                   next_steps=current.get("next_steps", []), decisions=current.get("decisions", []),
-                   errors=current.get("errors", []), tests=current.get("tests", []), agent=agent + ":" + event,
-                   snapshot=True)
-        if event == 'PostModelRequest' and warning:
-            print(warning, file=sys.stderr)
-        if warning and event in {'PreCompact', 'Stop'}:
-            return {'systemMessage': warning}
-        return {}
+            if event == 'PreModelRequest' or (event == 'PostModelRequest' and payload.get('status') != 'failed'):
+                if warning:
+                    print(warning, file=sys.stderr)  # Diagnostic only: never claim model-context injection.
+                if event != 'PreModelRequest' or report['quota']['state'] != 'exhausted':
+                    return {}
+            # Snapshot known notes; don't pretend the hook can see or summarize live reasoning.
+            current = json.loads(tree.read(m["paths"]["checkpoint"]))
+            checkpoint(tree, home, current.get("summary", "Unknown"),
+                       next_steps=current.get("next_steps", []), decisions=current.get("decisions", []),
+                       errors=current.get("errors", []), tests=current.get("tests", []), agent=agent + ":" + event,
+                       snapshot=True)
+            if event == 'PostModelRequest' and warning:
+                print(warning, file=sys.stderr)
+            if warning and event in {'PreCompact', 'Stop'}:
+                return {'systemMessage': warning}
+            return {}

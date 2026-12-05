@@ -63,6 +63,30 @@ class Acceptance(unittest.TestCase):
             self.assertTrue((self.project / p).is_file(), p)
         self.assertTrue(core.audit(self.tree, self.home)["ok"])
 
+    def test_fast_status_skips_original_tree_and_large_baseline(self):
+        self.init()
+        with patch.object(self.tree, 'snapshot', side_effect=AssertionError('unexpected full scan')):
+            result = core.audit(self.tree, self.home, full=False)
+        self.assertTrue(result['ok'])
+        self.assertFalse(result['audit_complete'])
+        self.assertIn('run audit', result['original_integrity']['reason'])
+
+    def test_large_and_damaged_baseline_do_not_hide_audit_state(self):
+        self.init()
+        manifest = core.require(self.tree)[0]
+        p = self.home.root / 'projects' / manifest['project_id'] / 'initial-integrity.json'
+        original = json.loads(p.read_text())
+        for i in range(6):
+            original['padding' + str(i)] = 'x' * (800 * 1024)
+        p.write_text(json.dumps(original))
+        result = core.audit(self.tree, self.home)
+        self.assertTrue(result['original_integrity']['checked'])
+        p.write_text('{broken')
+        result = core.audit(self.tree, self.home)
+        self.assertFalse(result['audit_complete'])
+        self.assertFalse(result['original_integrity']['checked'])
+        self.assertEqual(result['ownership'], 'verified')
+
     def test_repeated_init_exact_idempotence(self):
         self.init()
         before = self.tree.snapshot()
@@ -449,6 +473,19 @@ with Tree(sys.argv[1]) as p,Tree(sys.argv[2],private=True) as h,lock(h,p.root):
         self.assertEqual(before, self.tree.read('.agent/CHECKPOINT.json'))
         self.assertTrue(core.audit(self.tree, self.home)['ok'])
 
+    def test_version_1_2_project_upgrade_preserves_checkpoint(self):
+        self.init()
+        self.cp('Existing 1.2 progress')
+        before = self.tree.read('.agent/CHECKPOINT.json')
+        m, rel, mh = core.require(self.tree)
+        with Transaction(self.tree, self.home, 'prior-version-fixture') as tx:
+            m['version'] = '1.2.0'
+            core.save_manifest(self.tree, self.home, tx, m, rel, mh)
+        self.assertEqual(core.upgrade(self.tree, self.home, True)['to_version'], __version__)
+        self.assertTrue(core.upgrade(self.tree, self.home)['changed'])
+        self.assertEqual(before, self.tree.read('.agent/CHECKPOINT.json'))
+        self.assertFalse(core.upgrade(self.tree, self.home)['changed'])
+
     def test_full_project_uninstall_removes_only_owned(self):
         (self.project / "business.py").write_bytes(b"keep")
         self.init()
@@ -556,6 +593,18 @@ class InstallationAcceptance(unittest.TestCase):
         self.assertEqual(old.read_bytes(), original)
         self.assertEqual((self.target/'projects/example/monitor.json').read_bytes(), b'{"pending":"keep"}')
         self.assertEqual(subprocess.check_output([str(self.target/'bin/chorotheia'), '--version'], text=True).strip(), __version__)
+
+    def test_version_1_2_global_upgrade_retains_old_release_and_monitor(self):
+        self.prior_install('1.2.0')
+        old = self.target / 'core/releases/1.2.0/chorotheia/__init__.py'
+        original = old.read_bytes()
+        with Tree(self.target) as home:
+            home.write('projects/example/monitor.json', b'{"pending":"keep"}')
+        self.assertTrue(upgrade_global(self.target, source=SOURCE)['changed'])
+        self.assertEqual(old.read_bytes(), original)
+        self.assertEqual((self.target/'projects/example/monitor.json').read_bytes(), b'{"pending":"keep"}')
+        self.assertEqual(subprocess.check_output([str(self.target/'bin/chorotheia'), '--version'], text=True).strip(), __version__)
+        self.assertFalse(upgrade_global(self.target, source=SOURCE)['changed'])
 
     def test_version_1_0_global_upgrade_switches_launcher_and_preserves_state(self):
         self.prior_install()

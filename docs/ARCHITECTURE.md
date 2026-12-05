@@ -26,7 +26,7 @@ flowchart LR
 | Chorotheia Compact | 保留原件的逻辑归档 | `core.py` |
 | Chorotheia Recall | 字面检索、来源与行号 | `core.py` |
 | Chorotheia Hooks | 能力明确的生命周期处理 | `adapters.py` |
-| Chorotheia Adapters | 三种 Agent 与原 Handoff 兼容 | `adapters.py`、`installation.py` |
+| Chorotheia Adapters | 三种 Agent、原 Handoff 兼容及显式 Codex 会话项目路由 | `adapters.py`、`sessions.py`、`installation.py` |
 | Chorotheia Doctor | 本机版本、配置及完整性诊断 | `doctor.py`、`core.py` |
 
 ## 全局布局

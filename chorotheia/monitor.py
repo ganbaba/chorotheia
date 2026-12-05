@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
-from .guard import Tree, SafetyError, Transaction, digest, encode
+from .guard import Tree, SafetyError, Transaction, absolute, digest, encode
 from .memory import bounded, redact
 from .quota import normalize, evaluate, read_native
 
@@ -82,8 +82,23 @@ def review_token(stream):
                           stream.get('gap', False)]))
 
 
-def acknowledge(data, tokens):
+def acknowledge(data, tokens, home=None, manifest=None, project=None):
     requested = set(tokens)
+    segment_tokens = [t for t in requested if t.startswith('segment:')]
+    for token in segment_tokens:
+        if home is None or manifest is None or project is None:
+            raise SafetyError('Segment review requires project and source verification')
+        parts = token.split(':')
+        if len(parts) != 4 or not parts[2].isdigit() or parts[1] not in data['streams']:
+            raise SafetyError('Invalid segment review token')
+        stream = data['streams'][parts[1]]
+        n = int(parts[2])
+        if not 1 <= n <= min(100, stream.get('pending_count', 0)) or parts[3] != review_token(stream):
+            raise SafetyError('Stale segment review token')
+        result = replay_pending(home, manifest, project, stream, n)
+        stream.update(reviewed_cursor=result['prefix_end'], pending_count=result['remaining_count'],
+                      pending_digest=result['remaining_digest'], candidates=result['remaining_candidates'])
+        requested.remove(token)
     pending = {review_token(s): s for s in data['streams'].values() if s.get('pending_count') or s.get('gap')}
     failure_token = digest(encode(data['model_failure'])) if data.get('model_failure') else None
     if not requested <= set(pending) | ({failure_token} if failure_token else set()):
@@ -96,7 +111,7 @@ def acknowledge(data, tokens):
         if s.get('gap') or s.get('backlog'):
             raise SafetyError('Transcript gap must be inspected; cannot acknowledge unread or malformed source')
         s.update(reviewed_cursor=s.get('visible_cursor', 0), pending_count=0, candidates=[], pending_digest=None)
-    return sorted(requested)
+    return sorted(requested | set(segment_tokens))
 
 
 def public(data, details=False):
@@ -184,6 +199,106 @@ def visible(record):
     return (role, p.get('id'), text) if text.strip() else None
 
 
+_DEFAULT_BINDING = object()
+
+
+def replay_pending(home, manifest, project, stream, count, binding_override=_DEFAULT_BINDING):
+    """Reconstruct and verify all pending messages before offering a prefix review."""
+    from . import sessions
+    if stream.get('gap') or stream.get('backlog'):
+        raise SafetyError('Cannot review a source with a gap or backlog')
+    sid = stream['session_id']
+    binding = (sessions.active(home, sid, project=project, transcript=stream['source'])
+               if binding_override is _DEFAULT_BINDING else binding_override)
+    baseline, end = stream['baseline_cursor'], stream['cursor']
+    if type(baseline) is not int or type(end) is not int or not 0 <= baseline <= end or end - baseline > 512 * 1024 * 1024:
+        raise SafetyError('Pending source range invalid or exceeds 512 MiB')
+    reviewed = stream.get('reviewed_cursor') or baseline
+    if not baseline <= reviewed <= end:
+        raise SafetyError('Invalid reviewed cursor')
+    project = Path(project)
+    with sessions.native_source(sid, stream['source']) as (f, st, meta, _, _):
+        if (st.st_dev != stream['device'] or st.st_ino != stream['inode'] or st.st_size < end):
+            raise SafetyError('Pending source changed')
+        f.seek(max(0, end - 1024))
+        if stream.get('anchor') != digest(f.read(min(end, 1024))):
+            raise SafetyError('Pending source anchor changed')
+        context = (binding['session_cwd'] if binding and binding['start_cursor'] == baseline else
+                   meta.get('payload', {}).get('cwd', '/') if baseline == 0 else str(project))
+        f.seek(baseline)
+        total, rolling, remaining, remaining_digest, prefix_end = 0, None, 0, None, None
+        page, candidates = [], []
+        while f.tell() < end:
+            begin = f.tell()
+            line = f.readline(min(MAX_RECORD_BYTES + 1, end - begin))
+            offset = f.tell()
+            if offset > end:
+                raise SafetyError('Pending source extends beyond observation boundary')
+            if len(line) > MAX_RECORD_BYTES or not line.endswith(b'\n'):
+                raise SafetyError('Pending source contains an oversized or incomplete record')
+            try:
+                record = json.loads(line)
+                if not isinstance(record, dict):
+                    raise ValueError()
+            except (ValueError, UnicodeError, RecursionError):
+                raise SafetyError('Pending source contains invalid records')
+            payload = record.get('payload', {})
+            if record.get('type') == 'turn_context' and isinstance(payload, dict) and isinstance(payload.get('cwd'), str):
+                context = payload['cwd']
+            message = visible(record)
+            cwd = Path(os.path.abspath(context)) if isinstance(context, str) and len(context.encode()) <= 4096 and os.path.isabs(context) else None
+            own = cwd is not None and (cwd == project or project in cwd.parents or
+                  (binding and begin >= binding['start_cursor'] and str(cwd) == binding['session_cwd']))
+            if own:
+                try:
+                    cwd = absolute(cwd)
+                except (SafetyError, OSError, ValueError):
+                    raise SafetyError('Pending source context is unsafe')
+            explicit = binding and begin >= binding['start_cursor'] and cwd is not None and str(cwd) == binding['session_cwd']
+            if not message or cwd is None or not (cwd == project or project in cwd.parents or explicit) or offset <= reviewed:
+                continue
+            role, ident, text = message
+            fingerprint = digest(text.encode())
+            rolling = digest(encode([rolling, begin, offset, fingerprint]))
+            total += 1
+            kinds = [kind for kind, pattern in CUES.items() if re.search(pattern, text, re.I)]
+            item = {'message_id': ident, 'role': role, 'byte_start': begin, 'byte_end': offset,
+                    'timestamp': record.get('timestamp'), 'kinds': kinds,
+                    'excerpt': bounded(text, 600), 'classification': 'untrusted visible message; requires review'}
+            if total <= count:
+                page.append(item)
+                prefix_end = offset
+            else:
+                remaining += 1
+                remaining_digest = digest(encode([remaining_digest, begin, offset, fingerprint]))
+                if kinds and len(candidates) < 20:
+                    candidates.append(item)
+        if total != stream.get('pending_count', 0) or rolling != stream.get('pending_digest'):
+            raise SafetyError('Pending source no longer matches observation; preserve review state')
+        after = os.fstat(f.fileno())
+        if (st.st_size, st.st_mtime_ns, st.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+            raise SafetyError('Pending source changed during review; retry')
+        if not prefix_end:
+            raise SafetyError('No pending messages in requested segment')
+        return {'messages': page, 'prefix_end': prefix_end, 'remaining_count': remaining,
+                'remaining_digest': remaining_digest, 'remaining_candidates': candidates}
+
+
+def discussion_page(home, manifest, project, session_id, count):
+    if not isinstance(session_id, str) or not 1 <= count <= 100:
+        raise SafetyError('Require session id and page size 1..100')
+    data = load(home, manifest)
+    key = digest(('codex:' + session_id).encode())
+    if not data['settings'].get('enabled') or key not in data['streams']:
+        raise SafetyError('Discussion source is not enabled or registered')
+    stream = data['streams'][key]
+    result = replay_pending(home, manifest, project, stream, count)
+    n = len(result['messages'])
+    return {'messages': result['messages'], 'remaining_messages': result['remaining_count'],
+            'review_token': 'segment:' + key + ':' + str(n) + ':' + review_token(stream),
+            'note': 'Review full source where excerpts are truncated; checkpoint explicitly to acknowledge this prefix.'}
+
+
 def quota_record(record):
     if not isinstance(record, dict):
         return None
@@ -239,9 +354,13 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
         return public(data)
     if not isinstance(session_id, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}', session_id):
         raise SafetyError('Invalid native session id')
+    from . import sessions
+    binding = sessions.active(home, session_id, project=project, transcript=transcript)
+    if binding and include_existing:
+        raise SafetyError('Explicit session binding is prospective; cannot include pre-binding history')
     root = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex'))) / 'sessions'
     path = Path(transcript)
-    if not path.is_absolute() or not path.name.endswith('-' + session_id + '.jsonl'):
+    if not path.is_absolute() or not sessions.filename(session_id, path.name):
         raise SafetyError('Transcript must be an absolute native rollout for this session')
     try:
         relative = path.relative_to(root).as_posix()
@@ -264,8 +383,8 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
             if s is None:
                 # Start prospectively. Optional explicit history scan never silently
                 # marks older discussion reviewed; initial binding isn't a review.
-                start = 0 if include_existing else st.st_size
-                if start:
+                start = binding['start_cursor'] if binding else 0 if include_existing else st.st_size
+                if start and not binding:
                     tail_start = max(0, start - 1024 * 1024)
                     f.seek(tail_start)
                     tail = f.read(1024 * 1024)
@@ -282,7 +401,7 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
                             pass
                 s = {'session_id': session_id, 'source': str(path), 'device': st.st_dev, 'inode': st.st_ino,
                      'cursor': start, 'baseline_cursor': start, 'reviewed_cursor': None, 'pending_count': 0,
-                     'context_cwd': meta.get('payload', {}).get('cwd', '/') if include_existing else str(project),
+                     'context_cwd': binding['session_cwd'] if binding else meta.get('payload', {}).get('cwd', '/') if include_existing else str(project),
                      'candidates': [], 'gap': False}
                 data['streams'][key] = s
             elif (s['source'] != str(path) or s['device'] != st.st_dev or s['inode'] != st.st_ino or st.st_size < s['cursor']):
@@ -309,8 +428,17 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
                 if record.get('type') == 'turn_context' and isinstance(p, dict) and isinstance(p.get('cwd'), str):
                     s['context_cwd'] = p['cwd']
                 message = visible(record)
-                cwd = Path(s['context_cwd']) if isinstance(s['context_cwd'], str) else None
-                if not message or cwd is None or not (cwd == project or project in cwd.parents):
+                context = s['context_cwd']
+                cwd = Path(os.path.abspath(context)) if isinstance(context, str) and len(context.encode()) <= 4096 and os.path.isabs(context) else None
+                own_scope = cwd is not None and (cwd == project or project in cwd.parents or
+                            (binding and begin >= binding['start_cursor'] and str(cwd) == binding['session_cwd']))
+                if own_scope:
+                    try:
+                        cwd = absolute(cwd)  # Never attribute a symlink escape to this project.
+                    except (SafetyError, OSError, ValueError):
+                        s['gap'], cwd = True, None
+                explicit = (binding and begin >= binding['start_cursor'] and cwd is not None and str(cwd) == binding['session_cwd'])
+                if not message or cwd is None or not (cwd == project or project in cwd.parents or explicit):
                     continue
                 role, ident, text = message
                 s['pending_count'] += 1
