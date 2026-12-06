@@ -146,6 +146,9 @@ class MonitorTests(unittest.TestCase):
 
     def test_source_rebind_refuses_missing_evidence_and_missing_token(self):
         self.enable()
+        data = monitor.load(self.home, self.m)
+        next(iter(data['streams'].values())).pop('header_sha256')
+        monitor.save(self.home, self.m, data, self.project)
         with self.assertRaises(SafetyError):
             source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
         self.message('决定 fixture')
@@ -163,6 +166,135 @@ class MonitorTests(unittest.TestCase):
         monitor.save(self.home, self.m, data, self.project)
         with self.assertRaises(SafetyError):
             source_rebind.rebind(self.tree, self.home, self.sid)
+
+    def test_zero_pending_rebind_requires_recorded_header_and_preserves_cursors(self):
+        self.enable()
+        data = monitor.load(self.home, self.m)
+        stream = next(iter(data['streams'].values()))
+        stream['device'] += 1
+        before = dict(stream)
+        monitor.save(self.home, self.m, data, self.project)
+        preview = source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        self.assertEqual(preview['evidence_mode'], 'recorded-header-and-cursor')
+        self.assertEqual(preview['verified_messages'], 0)
+        result = source_rebind.rebind(self.tree, self.home, self.sid, preview['preview_token'])
+        self.assertTrue(result['changed'])
+        after = next(iter(monitor.load(self.home, self.m)['streams'].values()))
+        self.assertEqual({k: v for k, v in before.items() if k != 'device'},
+                         {k: v for k, v in after.items() if k != 'device'})
+        self.assertTrue(self.home.exists('backups/transactions/' + result['transaction'] + '.json'))
+        self.message('New discussion after migration')
+        self.scan()
+        self.assertEqual(self.report()['pending_messages'], 1)
+
+    def test_zero_pending_rebind_rejects_changed_recorded_header(self):
+        self.enable()
+        data = monitor.load(self.home, self.m)
+        stream = next(iter(data['streams'].values()))
+        stream['device'] += 1
+        stream['header_sha256'] = '0' * 64
+        monitor.save(self.home, self.m, data, self.project)
+        before = self.home.snapshot()
+        with self.assertRaisesRegex(SafetyError, 'recorded source header changed'):
+            source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        self.assertEqual(before, self.home.snapshot())
+
+    def test_zero_pending_rebind_rejects_stale_preview_and_rolls_back(self):
+        self.enable()
+        data = monitor.load(self.home, self.m)
+        next(iter(data['streams'].values()))['device'] += 1
+        monitor.save(self.home, self.m, data, self.project)
+        preview = source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        monitor.configure(self.home, self.m, self.project, warning=75)
+        with self.assertRaisesRegex(SafetyError, 'stale'):
+            source_rebind.rebind(self.tree, self.home, self.sid, preview['preview_token'])
+        preview = source_rebind.rebind(self.tree, self.home, self.sid, dry_run=True)
+        old = self.home.read(monitor.location(self.m))
+        put = Transaction.put
+        def fail(tx, *args, **kwargs):
+            put(tx, *args, **kwargs)
+            raise RuntimeError('fixture failure')
+        with patch.object(Transaction, 'put', fail):
+            with self.assertRaises(RuntimeError):
+                source_rebind.rebind(self.tree, self.home, self.sid, preview['preview_token'])
+        self.assertEqual(old, self.home.read(monitor.location(self.m)))
+
+    def test_pending_replay_allows_append_without_acknowledging_new_message(self):
+        self.enable()
+        self.message('first visible decision')
+        self.scan()
+        original = monitor.visible
+        appended = []
+        def append_during_replay(record):
+            result = original(record)
+            if result and not appended:
+                appended.append(True)
+                self.message('second visible decision')
+            return result
+        with patch.object(monitor, 'visible', side_effect=append_during_replay):
+            page = monitor.discussion_page(self.home, self.m, self.project, self.sid, 1)
+        self.assertEqual(len(page['messages']), 1)
+        self.cp(review_discussion=[page['review_token']])
+        self.scan()
+        self.assertEqual(self.report()['pending_messages'], 1)
+
+    def test_pending_replay_rejects_rewrite_even_with_append(self):
+        self.enable()
+        self.message('first visible decision')
+        self.scan()
+        original = monitor.visible
+        changed = []
+        def rewrite_and_append(record):
+            result = original(record)
+            if result and not changed:
+                changed.append(True)
+                raw = self.path.read_bytes().replace(b'first visible decision', b'other visible decision')
+                self.path.write_bytes(raw)
+                self.message('later message')
+            return result
+        with patch.object(monitor, 'visible', side_effect=rewrite_and_append):
+            with self.assertRaisesRegex(SafetyError, 'changed during review'):
+                monitor.discussion_page(self.home, self.m, self.project, self.sid, 1)
+        self.assertEqual(self.report()['pending_messages'], 1)
+
+    def test_pending_replay_rejects_path_replacement(self):
+        self.enable()
+        self.message('visible decision')
+        self.scan()
+        original = monitor.visible
+        changed = []
+        def replace_path(record):
+            result = original(record)
+            if result and not changed:
+                changed.append(True)
+                raw = self.path.read_bytes()
+                self.path.rename(self.path.with_suffix('.old'))
+                self.path.write_bytes(raw)
+            return result
+        with patch.object(monitor, 'visible', side_effect=replace_path):
+            with self.assertRaisesRegex(SafetyError, '(changed|replaced) during review'):
+                monitor.discussion_page(self.home, self.m, self.project, self.sid, 1)
+
+    def test_source_diagnostics_classify_without_leaking_exception(self):
+        self.enable()
+        self.assertEqual(self.report()['source_health'], 'observed')
+        data = monitor.load(self.home, self.m)
+        next(iter(data['streams'].values()))['device'] += 1
+        monitor.save(self.home, self.m, data, self.project)
+        with self.assertRaises(SafetyError) as caught:
+            self.scan()
+        report = monitor.source_failure(self.home, self.m, self.project, self.sid, caught.exception)
+        self.assertEqual(report['source_health'], 'degraded')
+        diagnostic = report['source_diagnostics'][0]
+        self.assertEqual(diagnostic['error']['code'], 'device_changed')
+        self.assertIsNotNone(diagnostic['last_success_at'])
+        report = monitor.source_failure(self.home, self.m, self.project, self.sid, ValueError('sensitive fixture'))
+        self.assertNotIn('sensitive fixture', json.dumps(report))
+        self.assertEqual(report['source_diagnostics'][0]['error']['code'], 'unknown')
+        before = self.home.snapshot()
+        inspected = monitor.public(monitor.load(self.home, self.m), details=True, home=self.home)
+        self.assertEqual(inspected['source_diagnostics'][0]['error']['code'], 'device_changed')
+        self.assertEqual(before, self.home.snapshot())
 
     def test_hook_diagnostics_records_completion_and_snapshot_without_payload(self):
         payload = {'cwd': str(self.project), 'session_id': self.sid, 'secret': 'private-payload-marker'}

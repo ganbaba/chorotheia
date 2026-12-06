@@ -20,9 +20,9 @@
 [![Local-first](https://img.shields.io/badge/Local--first-D8C6A0?labelColor=30363D)](docs/ARCHITECTURE.md)
 [![Agent-agnostic](https://img.shields.io/badge/Agent--agnostic-8EAFC8?labelColor=30363D)](docs/ARCHITECTURE.md)
 
-[安装](#安装) · [使用](#使用) · [**最新版本 v1.3.0**](https://github.com/ganbaba/chorotheia/releases/tag/v1.3.0) · [操作文档](docs/OPERATIONS.md) · [架构](docs/ARCHITECTURE.md) · [测试](docs/TESTING.md) · [Skill](skills/chorotheia/SKILL.md)
+[安装](#安装) · [使用](#使用) · [**最新版本 v1.3.1**](https://github.com/ganbaba/chorotheia/releases/tag/v1.3.1) · [操作文档](docs/OPERATIONS.md) · [架构](docs/ARCHITECTURE.md) · [测试](docs/TESTING.md) · [Skill](skills/chorotheia/SKILL.md)
 
-**v1.3.0：大型项目快速状态与审计、讨论分段核对、Hook 诊断和安全的会话来源迁移。**
+**v1.3.1：零待核对来源迁移、活动会话安全回放、明确的来源诊断与压缩缺口核对。**
 
 </div>
 
@@ -62,7 +62,7 @@ chorotheia recall '检索词' --project /absolute/project
 chorotheia audit --project /absolute/project
 ```
 
-支持 `init`、`retrofit`、`checkpoint`、`restore`、`recover`、`session`、`source-rebind`、`monitor`、`handoff`、`recall`、`compact`、`status`、`audit`、`repair`、`doctor`、`upgrade`、`uninstall`。初始化支持 auto/new/retrofit/repair/audit 模式和 dry-run。
+支持 `init`、`retrofit`、`checkpoint`、`restore`、`recover`、`session`、`source-rebind`、`gap-reconcile`、`monitor`、`handoff`、`recall`、`compact`、`status`、`audit`、`repair`、`doctor`、`upgrade`、`uninstall`。初始化支持 auto/new/retrofit/repair/audit 模式和 dry-run。
 
 新旧项目自动识别；现有 README、AGENTS、HANDOFF、业务代码及依赖保持原样。已有路径冲突时创建独立补充空间。私有备份、事务和完整性凭据放在全局 0700 目录，不混入项目共享笔记。
 
@@ -70,7 +70,7 @@ chorotheia audit --project /absolute/project
 
 ## Agent 接入与 Handoff
 
-| Agent | 配置能力 | v1.3.0 验证边界 |
+| Agent | 配置能力 | v1.3.1 验证边界 |
 |---|---|---|
 | Codex | SessionStart、PreCompact、PostCompact、Stop、UserPromptSubmit、PostToolUse、PreModelRequest、PostModelRequest | 本机会话已观察到压缩前快照、压缩后注入及失败保存；新恢复入口有隔离测试，其他机器仍需原生信任与触发验收 |
 | Antigravity | SessionStart、Stop、全局规则与 Skill | 压缩专用事件未确认，使用阶段检查点降级；真实 App 触发待验收 |

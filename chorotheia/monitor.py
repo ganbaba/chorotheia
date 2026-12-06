@@ -4,6 +4,8 @@ No model calls, transcript copies, hidden reasoning, tool arguments or daemon.
 Candidate text is untrusted inference; only an explicit review token acknowledges it.
 """
 import datetime
+import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -114,7 +116,7 @@ def acknowledge(data, tokens, home=None, manifest=None, project=None):
     return sorted(requested | set(segment_tokens))
 
 
-def public(data, details=False):
+def public(data, details=False, home=None):
     settings = dict(DEFAULTS, **data.get('settings', {}))
     streams = []
     for key, s in data.get('streams', {}).items():
@@ -137,10 +139,25 @@ def public(data, details=False):
     failure = data.get('model_failure')
     source_errors = data.get('source_errors', {})
     unsummarized = count > 0 or gap or backlog or bool(failure) or bool(source_errors) or quota['state'] == 'exhausted'
+    diagnostic_records = data.get('source_error_details', {})
+    diagnostics = []
+    for key in set(data.get('streams', {})) | set(source_errors):
+        stream = data.get('streams', {}).get(key, {})
+        error = diagnostic_records.get(key) if key in source_errors else None
+        if details and home is not None and key in source_errors and stream:
+            error = inspect_source_error(stream, error)
+        if key in source_errors and not error:
+            error = {'code': 'unknown', 'action': 'Inspect the original source and run monitor again; preserve the cursor.'}
+        diagnostics.append({'source_id': key, 'state': 'error' if key in source_errors else
+                            'gap' if stream.get('gap') else 'backlog' if stream.get('backlog') else 'observed',
+                            'last_success_at': stream.get('last_success_at'), 'error': error})
+    diagnostics.sort(key=lambda item: item['source_id'])
+    health = ('disabled' if not settings['enabled'] else 'unavailable' if not streams and not source_errors else
+              'degraded' if source_errors or gap or backlog else 'observed')
     return {'enabled': settings['enabled'], 'settings': settings, 'streams': streams,
             'pending_messages': count, 'source_gap': gap, 'source_backlog': backlog, 'quota': quota,
             'model_failure': failure, 'unsummarized_progress': unsummarized,
-            'source_errors': source_errors,
+            'source_errors': source_errors, 'source_health': health, 'source_diagnostics': diagnostics,
             'discussion_state': 'disabled' if not settings['enabled'] else 'unavailable' if not streams else
                                 'needs_review' if count or gap or backlog or source_errors else 'observed',
             'failure_review_token': digest(encode(failure)) if failure else None,
@@ -228,9 +245,34 @@ def replay_pending(home, manifest, project, stream, count, binding_override=_DEF
         f.seek(baseline)
         total, rolling, remaining, remaining_digest, prefix_end = 0, None, 0, None, None
         page, candidates = [], []
+        reconciled = stream.get('reconciled_compactions', [])
+        if not isinstance(reconciled, list) or len(reconciled) > 32:
+            raise SafetyError('Invalid reconciled compaction evidence')
+        by_start = {}
+        for item in reconciled:
+            if (not isinstance(item, dict) or type(item.get('byte_start')) is not int or
+                    type(item.get('byte_end')) is not int or item['byte_start'] in by_start or
+                    not isinstance(item.get('sha256'), str) or
+                    not re.fullmatch(r'[0-9a-f]{64}', item['sha256']) or
+                    not baseline <= item['byte_start'] < item['byte_end'] <= end or
+                    item['byte_end'] - item['byte_start'] > 32 * 1024 * 1024):
+                raise SafetyError('Invalid reconciled compaction range')
+            by_start[item['byte_start']] = item
+        seen_reconciled = set()
+        observed_hash = hashlib.sha256()
         while f.tell() < end:
             begin = f.tell()
+            if begin in by_start:
+                evidence = by_start[begin]
+                raw = f.read(evidence['byte_end'] - begin)
+                observed_hash.update(raw)
+                if len(raw) != evidence['byte_end'] - begin or digest(raw) != evidence['sha256'] or not raw.endswith(b'\n'):
+                    raise SafetyError('Reconciled compaction record changed')
+                seen_reconciled.add(begin)
+                context = None  # Match original scanner until a fresh turn_context.
+                continue
             line = f.readline(min(MAX_RECORD_BYTES + 1, end - begin))
+            observed_hash.update(line)
             offset = f.tell()
             if offset > end:
                 raise SafetyError('Pending source extends beyond observation boundary')
@@ -246,6 +288,8 @@ def replay_pending(home, manifest, project, stream, count, binding_override=_DEF
             if record.get('type') == 'turn_context' and isinstance(payload, dict) and isinstance(payload.get('cwd'), str):
                 context = payload['cwd']
             message = visible(record)
+            if message and context is None and reconciled:
+                raise SafetyError('Visible message has unknown project context after compaction')
             cwd = Path(os.path.abspath(context)) if isinstance(context, str) and len(context.encode()) <= 4096 and os.path.isabs(context) else None
             own = cwd is not None and (cwd == project or project in cwd.parents or
                   (binding and begin >= binding['start_cursor'] and str(cwd) == binding['session_cwd']))
@@ -273,11 +317,34 @@ def replay_pending(home, manifest, project, stream, count, binding_override=_DEF
                 remaining_digest = digest(encode([remaining_digest, begin, offset, fingerprint]))
                 if kinds and len(candidates) < 20:
                     candidates.append(item)
+        if seen_reconciled != set(by_start):
+            raise SafetyError('Reconciled compaction boundary not encountered')
         if total != stream.get('pending_count', 0) or rolling != stream.get('pending_digest'):
             raise SafetyError('Pending source no longer matches observation; preserve review state')
         after = os.fstat(f.fileno())
         if (st.st_size, st.st_mtime_ns, st.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
-            raise SafetyError('Pending source changed during review; retry')
+            if after.st_size <= st.st_size:
+                raise SafetyError('Pending source changed during review; retry')
+            # Growth alone is not proof of append-only writes: rehash every byte
+            # in the replayed range and retain the original observation boundary.
+            f.seek(baseline)
+            verified_hash = hashlib.sha256()
+            left = end - baseline
+            while left:
+                chunk = f.read(min(left, 1024 * 1024))
+                if not chunk:
+                    raise SafetyError('Pending source truncated during review')
+                verified_hash.update(chunk)
+                left -= len(chunk)
+            final = os.fstat(f.fileno())
+            if (verified_hash.digest() != observed_hash.digest() or final.st_size < after.st_size or
+                    (final.st_mtime_ns, final.st_ctime_ns, final.st_size) !=
+                    (after.st_mtime_ns, after.st_ctime_ns, after.st_size)):
+                raise SafetyError('Pending source changed during review; retry')
+        # Detect replacement of the path even when the open descriptor remains valid.
+        with sessions.native_source(sid, stream['source']) as (_, current, _, _, _):
+            if (current.st_dev, current.st_ino) != (st.st_dev, st.st_ino) or current.st_size < end:
+                raise SafetyError('Pending source replaced during review')
         if not prefix_end:
             raise SafetyError('No pending messages in requested segment')
         return {'messages': page, 'prefix_end': prefix_end, 'remaining_count': remaining,
@@ -400,12 +467,19 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
                         except (ValueError, UnicodeError):
                             pass
                 s = {'session_id': session_id, 'source': str(path), 'device': st.st_dev, 'inode': st.st_ino,
+                     'header_sha256': digest(first),
                      'cursor': start, 'baseline_cursor': start, 'reviewed_cursor': None, 'pending_count': 0,
                      'context_cwd': binding['session_cwd'] if binding else meta.get('payload', {}).get('cwd', '/') if include_existing else str(project),
                      'candidates': [], 'gap': False}
                 data['streams'][key] = s
-            elif (s['source'] != str(path) or s['device'] != st.st_dev or s['inode'] != st.st_ino or st.st_size < s['cursor']):
-                raise SafetyError('Transcript replaced/truncated; original cursor preserved for inspection')
+            elif s['source'] != str(path):
+                raise SafetyError('Transcript path changed; original cursor preserved')
+            elif s['device'] != st.st_dev:
+                raise SafetyError('Transcript device changed; original cursor preserved')
+            elif s['inode'] != st.st_ino:
+                raise SafetyError('Transcript inode changed; original cursor preserved')
+            elif st.st_size < s['cursor']:
+                raise SafetyError('Transcript truncated; original cursor preserved')
             old = s['cursor']
             f.seek(max(0, old - 1024))
             anchor = digest(f.read(min(old, 1024)))
@@ -455,19 +529,73 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
             f.seek(max(0, s['cursor'] - 1024))
             s['anchor'] = digest(f.read(min(s['cursor'], 1024)))
             s['backlog'] = s['cursor'] < st.st_size or bool(s.get('discarding_record'))
+            s['last_success_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     data.get('source_errors', {}).pop(key, None)
+    data.get('source_error_details', {}).pop(key, None)
     save(home, manifest, data, project)
     return public(data)
 
 
-def source_failure(home, manifest, project, session_id):
+def source_failure(home, manifest, project, session_id, error=None):
     data = load(home, manifest)
     errors = data.setdefault('source_errors', {})
     key = digest(('codex:' + str(session_id)).encode())
     if len(errors) < 8 or key in errors:
         errors[key] = 'Transcript unavailable, unsafe or changed; original cursor preserved'
+        code, action = classify_source_error(error)
+        data.setdefault('source_error_details', {})[key] = {
+            'code': code, 'action': action,
+            'observed_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}
     save(home, manifest, data, project)
     return public(data)
+
+
+def classify_source_error(error):
+    """Only persist fixed, non-sensitive categories, never exception contents."""
+    if isinstance(error, OSError):
+        if error.errno in (errno.EACCES, errno.EPERM):
+            return 'permission_denied', 'Check source permissions; preserve the cursor and retry.'
+        if error.errno == errno.ENOENT:
+            return 'source_missing', 'Locate the original source; preserve the cursor and inspect before retrying.'
+        if error.errno == errno.ELOOP:
+            return 'unsafe_source', 'Inspect source links; do not bypass protection.'
+        return 'io_error', 'Inspect the source and filesystem; preserve the cursor.'
+    message = str(error) if isinstance(error, SafetyError) else ''
+    table = {
+        'Transcript device changed; original cursor preserved': ('device_changed', 'Preview source-rebind; insufficient evidence requires manual inspection.'),
+        'Transcript inode changed; original cursor preserved': ('inode_changed', 'Inspect source replacement; do not rebind automatically.'),
+        'Transcript path changed; original cursor preserved': ('path_changed', 'Inspect the original source path; do not rebind automatically.'),
+        'Transcript truncated; original cursor preserved': ('truncated', 'Inspect source truncation; preserve the cursor.'),
+        'Transcript changed before cursor; source requires inspection': ('anchor_changed', 'Inspect changes at the saved cursor; do not reset it.'),
+        'Transcript session identity mismatch': ('session_mismatch', 'Inspect session identity; do not use a different transcript.'),
+        'Native session identity mismatch': ('session_mismatch', 'Inspect session identity; do not use a different transcript.'),
+        'Unsafe transcript file': ('unsafe_source', 'Inspect source owner, type and link count; do not bypass protection.'),
+        'Unsafe native transcript': ('unsafe_source', 'Inspect source owner, type and link count; do not bypass protection.'),
+    }
+    return table.get(message, ('unknown', 'Inspect the original source and run monitor again; preserve the cursor.'))
+
+
+def inspect_source_error(stream, previous=None):
+    """Inspect identity on demand; do not modify monitor state or read chat text."""
+    from . import sessions
+    try:
+        with sessions.native_source(stream['session_id'], stream['source']) as (f, st, _, header, _):
+            if st.st_dev != stream['device']:
+                raise SafetyError('Transcript device changed; original cursor preserved')
+            if st.st_ino != stream['inode']:
+                raise SafetyError('Transcript inode changed; original cursor preserved')
+            if st.st_size < stream['cursor']:
+                raise SafetyError('Transcript truncated; original cursor preserved')
+            if stream.get('header_sha256') and stream['header_sha256'] != header:
+                raise SafetyError('Transcript session identity mismatch')
+            f.seek(max(0, stream['cursor'] - 1024))
+            if stream.get('anchor') and digest(f.read(min(stream['cursor'], 1024))) != stream['anchor']:
+                raise SafetyError('Transcript changed before cursor; source requires inspection')
+        return {'code': 'identity_check_passed', 'action': 'Run a normal scan to check remaining evidence; the previous error is preserved.',
+                'previous': previous}
+    except (SafetyError, OSError, ValueError, KeyError, TypeError) as error:
+        code, action = classify_source_error(error)
+        return {'code': code, 'action': action, 'previous': previous}
 
 
 def model_outcome(home, manifest, project, payload):

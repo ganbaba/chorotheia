@@ -606,6 +606,18 @@ class InstallationAcceptance(unittest.TestCase):
         self.assertEqual(subprocess.check_output([str(self.target/'bin/chorotheia'), '--version'], text=True).strip(), __version__)
         self.assertFalse(upgrade_global(self.target, source=SOURCE)['changed'])
 
+    def test_version_1_3_global_upgrade_retains_old_release_and_monitor(self):
+        self.prior_install('1.3.0')
+        old = self.target / 'core/releases/1.3.0/chorotheia/__init__.py'
+        original = old.read_bytes()
+        with Tree(self.target) as home:
+            home.write('projects/example/monitor.json', b'{"pending":"keep"}')
+        self.assertTrue(upgrade_global(self.target, source=SOURCE)['changed'])
+        self.assertEqual(old.read_bytes(), original)
+        self.assertEqual((self.target/'projects/example/monitor.json').read_bytes(), b'{"pending":"keep"}')
+        self.assertEqual(subprocess.check_output([str(self.target/'bin/chorotheia'), '--version'], text=True).strip(), __version__)
+        self.assertFalse(upgrade_global(self.target, source=SOURCE)['changed'])
+
     def test_version_1_0_global_upgrade_switches_launcher_and_preserves_state(self):
         self.prior_install()
         launcher = self.target / 'bin/chorotheia'

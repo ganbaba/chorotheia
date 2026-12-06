@@ -121,10 +121,10 @@ def _run_hook(home, agent, event, payload):
                 if transcript:
                     try:
                         report = monitor.scan(home, m, path, payload.get('session_id'), transcript)
-                    except (SafetyError, OSError, ValueError):
+                    except (SafetyError, OSError, ValueError) as error:
                         # Failure capture must still work when the source was rotated
                         # or rejected. Never read an unsafe path to recover a summary.
-                        report = monitor.source_failure(home, m, path, payload.get('session_id'))
+                        report = monitor.source_failure(home, m, path, payload.get('session_id'), error)
                 if event == 'PostModelRequest':
                     report = monitor.model_outcome(home, m, path, payload)
             warning = monitor.take_notice(home, m, path, event, report) if report['enabled'] else ''

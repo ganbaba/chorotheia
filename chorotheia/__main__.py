@@ -14,7 +14,7 @@ def parser():
     p = argparse.ArgumentParser(description="Chorotheia portable local agent memory (no source recovery)")
     p.add_argument("--version", action="version", version=__version__)
     subs = p.add_subparsers(dest="command", required=True)
-    for cmd in ["init", "retrofit", "checkpoint", "restore", "recover", "session", "source-rebind", "handoff", "recall", "compact", "status", "audit", "repair", "doctor", "upgrade", "uninstall", "hook", "monitor"]:
+    for cmd in ["init", "retrofit", "checkpoint", "restore", "recover", "session", "source-rebind", "gap-reconcile", "handoff", "recall", "compact", "status", "audit", "repair", "doctor", "upgrade", "uninstall", "hook", "monitor"]:
         s = subs.add_parser(cmd)
         s.add_argument("--project", default=".")
         s.add_argument("--home", default=os.environ.get("CHOROTHEIA_HOME", str(Path.home() / ".chorotheia")))
@@ -77,7 +77,7 @@ def parser():
             s.add_argument('--enable-monitor', action='store_true', help='Explicitly enable private discussion/quota observation for the bound project')
             s.add_argument('--quota-warning', type=float)
             s.add_argument('--quota-critical', type=float)
-        if cmd == 'source-rebind':
+        if cmd in {'source-rebind', 'gap-reconcile'}:
             s.add_argument('--session-id', required=True)
             s.add_argument('--expected-preview', help='Exact token from a current dry-run')
         if cmd in ["uninstall", "upgrade"]:
@@ -89,9 +89,9 @@ def parser():
 
 def dispatch(args):
     cmd = args.command
-    if cmd == 'source-rebind':
+    if cmd in {'source-rebind', 'gap-reconcile'}:
         import contextlib
-        from . import sessions, source_rebind
+        from . import sessions, source_rebind, gap_reconcile
         with contextlib.ExitStack() as stack:
             home = stack.enter_context(Tree(args.home, private=True))
             if not args.dry_run:
@@ -99,7 +99,8 @@ def dispatch(args):
             tree = stack.enter_context(Tree(args.project))
             if not args.dry_run:
                 stack.enter_context(lock(home, tree.root))
-            return source_rebind.rebind(tree, home, args.session_id, args.expected_preview, args.dry_run)
+            action = source_rebind.rebind if cmd == 'source-rebind' else gap_reconcile.reconcile
+            return action(tree, home, args.session_id, args.expected_preview, args.dry_run)
     if cmd == "doctor":
         from .doctor import inspect
         result = inspect()
@@ -222,7 +223,7 @@ def dispatch(args):
                         if not args.codex_binary:
                             raise SafetyError('--codex-binary required for explicit native quota refresh')
                         monitor.refresh(home, m, tree.root, args.codex_binary)
-                    return monitor.public(monitor.load(home, m), args.details)
+                    return monitor.public(monitor.load(home, m), args.details, home)
                 if cmd == "recall":
                     if not 1 <= args.limit <= 100:
                         raise SafetyError("limit must be 1..100")

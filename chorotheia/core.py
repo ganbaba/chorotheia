@@ -396,8 +396,8 @@ def upgrade(tree, home, dry_run=False):
     receipt(tree, home, m, mh)
     if m["schema"] == 1 and m["version"] == __version__:
         return {"changed": False, "version": __version__}
-    if m['schema'] != 0 and not (m['schema'] == 1 and m['version'] in {'1.0.0', '1.1.0', '1.2.0'} and __version__ == '1.3.0'):
-        raise SafetyError("Only documented schema 0 -> 1 and version 1.0.0/1.1.0/1.2.0 -> 1.3.0 migrations supported")
+    if m['schema'] != 0 and not (m['schema'] == 1 and m['version'] in {'1.0.0', '1.1.0', '1.2.0', '1.3.0'} and __version__ == '1.3.1'):
+        raise SafetyError("Only documented schema 0 -> 1 and version 1.0.0/1.1.0/1.2.0/1.3.0 -> 1.3.1 migrations supported")
     if dry_run:
         return {"dry_run": True, "from_schema": m['schema'], "to_schema": 1,
                 "from_version": m['version'], "to_version": __version__}

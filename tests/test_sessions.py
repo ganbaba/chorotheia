@@ -10,7 +10,7 @@ try:
     from . import test_monitor as fixtures
 except ImportError:
     import test_monitor as fixtures
-from chorotheia import core, monitor, sessions, source_rebind
+from chorotheia import core, monitor, sessions, source_rebind, gap_reconcile
 from chorotheia.adapters import run_hook
 from chorotheia.guard import Tree, SafetyError, Transaction, lock
 
@@ -141,6 +141,91 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(result['changed'])
         self.assertTrue(sessions.status(self.home, self.sid)['valid'])
         self.assertEqual(self.report()['pending_messages'], 1)
+
+    def gap_fixture(self, record_type='compacted', unknown_visible=False):
+        self.parent_session()
+        self.bind(enable_monitor=True)
+        self.message('决定 first')
+        self.write({'type': record_type, 'payload': {'replacement_history': [], 'padding': 'x' * 2048}})
+        if unknown_visible:
+            self.message('决定 source context unknown')
+        self.write({'type': 'turn_context', 'payload': {'cwd': str(self.project)}})
+        self.message('决定 second')
+        self.scan()
+        data = monitor.load(self.home, self.m)
+        stream = next(iter(data['streams'].values()))
+        self.assertTrue(stream['gap'])
+        stream['device'] += 1
+        monitor.save(self.home, self.m, data, self.project)
+        binding, oldhash = sessions.read(self.home, self.sid)
+        binding['source']['device'] += 1
+        from chorotheia.guard import encode
+        self.home.write(sessions.location(self.sid), encode(binding), oldhash)
+
+    def test_gap_reconciliation_and_paged_review(self):
+        with patch.object(monitor, 'MAX_RECORD_BYTES', 1024):
+            self.gap_fixture()
+            before = self.home.snapshot()
+            preview = gap_reconcile.reconcile(self.tree, self.home, self.sid, dry_run=True)
+            self.assertEqual(before, self.home.snapshot())
+            self.assertEqual(len(preview['verified_compactions']), 1)
+            self.assertEqual(preview['pending_messages'], 2)
+            result = gap_reconcile.reconcile(self.tree, self.home, self.sid, preview['preview_token'])
+            self.assertTrue(result['changed'])
+            self.assertTrue(sessions.status(self.home, self.sid)['valid'])
+            self.assertFalse(self.report()['source_gap'])
+            self.assertEqual(self.report()['pending_messages'], 2)
+            page = monitor.discussion_page(self.home, self.m, self.project, self.sid, 1)
+            self.cp(review_discussion=[page['review_token']])
+            self.assertEqual(self.report()['pending_messages'], 1)
+            page = monitor.discussion_page(self.home, self.m, self.project, self.sid, 10)
+            self.cp(review_discussion=[page['review_token']])
+            self.assertEqual(self.report()['pending_messages'], 0)
+
+    def test_gap_reconciliation_refuses_unknown_or_noncompaction_records(self):
+        with patch.object(monitor, 'MAX_RECORD_BYTES', 1024):
+            self.gap_fixture(unknown_visible=True)
+            with self.assertRaisesRegex(SafetyError, 'unknown project context'):
+                gap_reconcile.reconcile(self.tree, self.home, self.sid, dry_run=True)
+
+    def test_gap_reconciliation_rejects_stale_preview_and_rolls_back(self):
+        with patch.object(monitor, 'MAX_RECORD_BYTES', 1024):
+            self.gap_fixture()
+            preview = gap_reconcile.reconcile(self.tree, self.home, self.sid, dry_run=True)
+            old_monitor = self.home.read(monitor.location(self.m))
+            old_binding = self.home.read(sessions.location(self.sid))
+            put = Transaction.put
+            def fail_binding(tx, rel, *args, **kw):
+                if rel == sessions.location(self.sid):
+                    raise RuntimeError('injected second write failure')
+                return put(tx, rel, *args, **kw)
+            with patch.object(Transaction, 'put', fail_binding):
+                with self.assertRaises(RuntimeError):
+                    gap_reconcile.reconcile(self.tree, self.home, self.sid, preview['preview_token'])
+            self.assertEqual(self.home.read(monitor.location(self.m)), old_monitor)
+            self.assertEqual(self.home.read(sessions.location(self.sid)), old_binding)
+            self.message('new source event')
+            with self.assertRaisesRegex(SafetyError, 'stale'):
+                gap_reconcile.reconcile(self.tree, self.home, self.sid, preview['preview_token'])
+            self.assertEqual(self.home.read(monitor.location(self.m)), old_monitor)
+
+    def test_gap_reconciliation_refuses_noncompaction_and_tampering(self):
+        with patch.object(monitor, 'MAX_RECORD_BYTES', 1024):
+            self.gap_fixture(record_type='response_item')
+            with self.assertRaisesRegex(SafetyError, 'not a verifiable compaction'):
+                gap_reconcile.reconcile(self.tree, self.home, self.sid, dry_run=True)
+
+    def test_reconciled_gap_detects_compaction_tampering_before_review(self):
+        with patch.object(monitor, 'MAX_RECORD_BYTES', 1024):
+            self.gap_fixture()
+            preview = gap_reconcile.reconcile(self.tree, self.home, self.sid, dry_run=True)
+            gap_reconcile.reconcile(self.tree, self.home, self.sid, preview['preview_token'])
+            old = self.home.read(monitor.location(self.m))
+            raw = self.path.read_bytes()
+            self.path.write_bytes(raw.replace(b'xxxxxxxx', b'yyyyyyyy', 1))
+            with self.assertRaisesRegex(SafetyError, 'compaction record changed'):
+                monitor.discussion_page(self.home, self.m, self.project, self.sid, 10)
+            self.assertEqual(old, self.home.read(monitor.location(self.m)))
 
     def test_binding_preserves_pending_messages_review_baseline_and_backlog(self):
         self.parent_session()
