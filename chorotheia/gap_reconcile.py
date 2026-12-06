@@ -17,7 +17,7 @@ def reconcile(tree, home, session_id, expected_preview=None, dry_run=False):
     m, _, _ = core.require(tree, home, writable=True)
     core.check_pending(home, tree.root)
     data = monitor.load(home, m)
-    key = digest(('codex:' + session_id).encode())
+    key = monitor.source_key(data, session_id)
     s = data['streams'].get(key)
     binding, binding_hash = sessions.read(home, session_id)
     if (not data['settings'].get('enabled') or not s or s.get('session_id') != session_id or

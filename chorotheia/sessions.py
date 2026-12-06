@@ -191,7 +191,7 @@ def bind(home, project, session_id, transcript=None, enable_monitor=False, warni
             validate(home, old, root, transcript=str(path))
             record = old  # Idempotence preserves the original prospective boundary.
         data = monitor.load(home, m)
-        key = digest(('codex:' + session_id).encode())
+        key = monitor.source_key(data, session_id)
         prior = data['streams'].get(key)
         if prior and (prior['source'] != str(path) or prior['device'] != st.st_dev or
                       prior['inode'] != st.st_ino or prior['cursor'] > st.st_size):

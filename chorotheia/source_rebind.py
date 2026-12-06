@@ -10,7 +10,7 @@ def rebind(tree, home, session_id, expected_preview=None, dry_run=False):
     manifest, _, _ = core.require(tree, home, writable=True)
     core.check_pending(home, tree.root)
     data = monitor.load(home, manifest)
-    key = digest(('codex:' + session_id).encode())
+    key = monitor.source_key(data, session_id)
     stream = data['streams'].get(key)
     if not data['settings'].get('enabled') or not stream or stream.get('session_id') != session_id:
         raise SafetyError('Enabled registered discussion source required')

@@ -1,4 +1,4 @@
-# Chorotheia v1.3.1
+# Chorotheia v1.3.2
 
 Memory beyond context. 本地优先、跨 Agent 的项目记忆与阶段接力工具。
 
@@ -247,9 +247,22 @@ chorotheia uninstall --global-install --dry-run
 
 ### 分段核对和 Hook 诊断
 
+v1.3.2 提供 `source-continue`，用于原生 Codex 续接文件与旧来源路径不同的情况：
+
+```sh
+chorotheia source-continue --project /absolute/project --session-id ID --transcript /absolute/native/continuation.jsonl --dry-run
+chorotheia source-continue --project /absolute/project --session-id ID --transcript /absolute/native/continuation.jsonl --expected-preview TOKEN
+```
+
+必须显式指定新文件，验证原生会话 ID、`history_base.thread_id` 和旧记录边界、相同原生 cwd、所有权、文件身份、旧游标与全部待核对摘要。旧来源存在未观察字节、缺口、积压或其他来源错误时拒绝，先处理原问题。原生元数据不等于可认证的历史等价证明，预览后须明确授权路径接管。事务保留旧来源及其游标、待核对消息、摘要和令牌，并登记新来源；有绑定时同时备份更新绑定，旧绑定作为旧来源的核对证据保留。新文件从元数据之后开始观察，不自动确认或按语义去重任何讨论。来源总数上限仍为 8，不淘汰旧来源。
+
+接管后正常事件会扫描新来源。也可显式运行 `monitor --project /absolute/project --session-id ID --transcript /absolute/native/continuation.jsonl` 分批追赶。`monitor --details` 同时显示旧、新来源 ID；默认分页选择活动来源，核对旧来源使用 `monitor --project /absolute/project --session-id ID --source-id SOURCE_ID --page-size 20`，再通过检查点确认准确段令牌。重复接管不重置游标，不能重启已保留的旧来源。已确认由续接路径造成的 `path_changed` 错误在接管事务中清除，其他错误不清除；每个来源仍分别报告健康状态。
+
 `chorotheia monitor --project /absolute/project --session-id SESSION_ID --page-size 20` 只读重放并核验该来源的全部待核对消息，返回最多 20 条前缀、剩余数量与段令牌。检查截断片段的原文后，在检查点使用 `--review-discussion SEGMENT_TOKEN` 确认该前缀，再读取下一页。新观察到的消息、来源变化、缺口或积压会使段令牌失效或拒绝确认；尚未扫描的新增记录仍留待下次观察。重放期间文件增长时，重新校验已读取的完整有界范围；范围不一致或复核期间继续变化则要求重试。重放范围上限为 512 MiB，不保存完整聊天副本；来源归属或摘要不匹配时保留待核对状态并降级人工核对。文件锁不能阻止不配合的外部写入，复核并非原子文件系统快照。
 
 `status` 的 `hook_diagnostics` 和 `doctor --project /absolute/project` 的 `project_hooks` 显示最近的 Hook 命令执行结果、哈希化会话标识与是否写入快照，最多保留 128 组；不记录事件载荷。它证明本工具命令执行到了相应阶段，不能证明调用来自原生平台，也不证明原生信任或模型读取了注入内容。诊断写入失败不阻断 Hook；无记录意味着未知。
+
+Codex v1.3.2 适配：`PostCompact` 只返回通用 `systemMessage`，不返回该事件不支持的 `hookSpecificOutput.additionalContext`。真正的压缩后记忆和恢复计划注入由原生 `SessionStart(source=compact)` 执行；`PostCompact` 本身不登记恢复计划已送达。2026-12-07 的原生 App Server 验收发现并修正了旧返回格式被平台拒绝的问题。命令内部诊断的 completed 不能替代原生平台的 `hook/completed` 状态。该修复自 v1.3.2 提供。
 
 当同一个原生来源的设备号变化时，可以对明确指定的会话运行 `source-rebind --project /absolute/project --session-id SESSION_ID --dry-run`，检查设备号、inode、游标、待核对数量、证据模式与预览令牌，再运行相同命令并以 `--expected-preview TOKEN` 提交。它要求本机所有权凭据、无未完成事务、同一路径与 inode、合法原生会话和游标锚点；有待核对消息时还须重放并验证全部消息数量与摘要。有缺口或积压时拒绝迁移。零待核对消息时须验证注册来源或原绑定时已保存的文件头哈希；旧来源缺少这项证据时拒绝，不能以当前文件头补造历史证据。新注册的来源会保存文件头哈希。已绑定会话还验证原有绑定的边界。监测状态及活动绑定在同一事务内备份并更新，原有游标、消息和来源错误保留；成功扫描后才清除来源错误。令牌过期时重新预览。这些证据不能证明整个转录没有变化，锁也不能约束外部进程；没有任何来源被自动迁移。上述零消息迁移、回放与诊断自 v1.3.1 提供。
 
@@ -296,7 +309,7 @@ Hook 持有会话锁后再持有项目锁，绑定、解绑使用相同顺序。
 
 ## 中断后的恢复核对
 
-Codex 项目已启用监测且保存了未处理的模型失败时，下一次 `UserPromptSubmit`（包括原会话说“继续”）会注入恢复入口。无需新建聊天或再等一次 SessionStart。首次给出核对流程，后续同一会话、同一失败与显式检查点只给简短待处理提醒；SessionStart / PostCompact 会重新加载。普通阶段未结束、Git 有改动或有待核对讨论，本身不会触发完整异常恢复。
+Codex 项目已启用监测且保存了未处理的模型失败时，下一次 `UserPromptSubmit`（包括原会话说“继续”）会注入恢复入口。无需新建聊天或再等一次 SessionStart。首次给出核对流程，后续同一会话、同一失败与显式检查点只给简短待处理提醒；压缩后的 SessionStart 会重新加载；PostCompact 仅返回通用完成信息。普通阶段未结束、Git 有改动或有待核对讨论，本身不会触发完整异常恢复。
 
 ```sh
 chorotheia recover --project /absolute/project
@@ -319,7 +332,7 @@ chorotheia checkpoint --project /absolute/project \
 
 未启用监测、缺少受支持 Hook 或没有可用失败证据时，不能保证自动入口；手动依据检查点和现有证据核对。大于 128 KB 的原生 Hook 载荷可能跳过，需下一次有界事件或手动 `recover`。恢复入口不能保证 Agent 遵循步骤、还原内部思路或恢复原进程的执行位置。
 
-## 从 v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 升级到 v1.3.1
+## 从 v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.3.1 升级到 v1.3.2
 
 下载并校验新源码包，在解压后的源码目录执行新版本升级器（旧 CLI 不理解未来版本）：
 
@@ -329,6 +342,6 @@ python3 -B -m chorotheia upgrade --global-install --source "$PWD"
 ~/.chorotheia/bin/chorotheia --version
 ```
 
-升级器只接受已知 1.0.0 / 1.1.0 / 1.2.0 / 1.3.0 前驱或相同版本，核验安装记录和全部自有文件哈希。保留旧 core/releases 目录，在同一事务内备份并切换启动器、VERSION 和配置版本元数据，保留其他设置、私有记忆和 Hook 信任记录。修改过的安装文件会使升级拒绝写入；修改过的注册 Skill/Hooks 保留并报告。项目 schema 仍为 1，旧笔记可直接读取；可显式执行 `chorotheia upgrade --project /absolute/project --dry-run` 后更新项目版本，不改写历史检查点。未知旧格式拒绝迁移。
+升级器只接受已知 1.0.0 / 1.1.0 / 1.2.0 / 1.3.0 / 1.3.1 前驱或相同版本，核验安装记录和全部自有文件哈希。保留旧 core/releases 目录，在同一事务内备份并切换启动器、VERSION 和配置版本元数据，保留其他设置、私有记忆和 Hook 信任记录。修改过的安装文件会使升级拒绝写入；修改过的注册 Skill/Hooks 保留并报告。项目 schema 仍为 1，旧笔记可直接读取；可显式执行 `chorotheia upgrade --project /absolute/project --dry-run` 后更新项目版本，不改写历史检查点。未知旧格式拒绝迁移。
 
 启动器使用隔离 Python 环境并显式加载已安装的版本目录，忽略当前项目及 PYTHONPATH 对模块解析的覆盖；从源码目录升级时使用前述新版本模块命令。观察 Hook 遇到项目写锁竞争时有限重试后给出跳过诊断，不把观察失败变成业务工具失败。

@@ -81,7 +81,33 @@ def configure(home, manifest, project, enabled=None, warning=None, critical=None
 def review_token(stream):
     return digest(encode([stream['session_id'], stream.get('visible_cursor', 0),
                           stream.get('pending_digest'), stream.get('pending_count', 0),
-                          stream.get('gap', False)]))
+                          stream.get('gap', False)] +
+                         ([stream['source_generation']] if stream.get('source_generation') else [])))
+
+
+def source_key(data, session_id, transcript=None):
+    key = digest(('codex:' + session_id).encode())
+    if transcript is not None:
+        matches = [k for k, s in data['streams'].items()
+                   if s.get('session_id') == session_id and s.get('source') == str(transcript)]
+        if len(matches) > 1:
+            raise SafetyError('Ambiguous registered discussion source')
+        if matches:
+            return matches[0]
+    active = data.get('active_sources', {}).get(key, key)
+    if active != key and (active not in data['streams'] or data['streams'][active]['session_id'] != session_id):
+        raise SafetyError('Invalid active discussion source')
+    return active
+
+
+def source_binding(home, project, stream):
+    from . import sessions
+    if stream.get('retained_source'):
+        binding = stream.get('retained_binding')
+        if binding:
+            sessions.validate(home, binding, project=project, transcript=stream['source'])
+        return binding
+    return sessions.active(home, stream['session_id'], project=project, transcript=stream['source'])
 
 
 def acknowledge(data, tokens, home=None, manifest=None, project=None):
@@ -126,6 +152,7 @@ def public(data, details=False, home=None):
                 'discarding_record': bool(s.get('discarding_record')),
                 'candidate_count': len(s.get('candidates', [])), 'baseline_cursor': s.get('baseline_cursor'),
                 'observed_cursor': s.get('cursor'), 'reviewed_cursor': s.get('reviewed_cursor'),
+                'retained_source': bool(s.get('retained_source')),
                 'review_token': review_token(s) if s.get('pending_count') or s.get('gap') else None}
         if details:
             item.update(session_id=s['session_id'], source=s['source'], candidates=s.get('candidates', []))
@@ -225,7 +252,7 @@ def replay_pending(home, manifest, project, stream, count, binding_override=_DEF
     if stream.get('gap') or stream.get('backlog'):
         raise SafetyError('Cannot review a source with a gap or backlog')
     sid = stream['session_id']
-    binding = (sessions.active(home, sid, project=project, transcript=stream['source'])
+    binding = (source_binding(home, project, stream)
                if binding_override is _DEFAULT_BINDING else binding_override)
     baseline, end = stream['baseline_cursor'], stream['cursor']
     if type(baseline) is not int or type(end) is not int or not 0 <= baseline <= end or end - baseline > 512 * 1024 * 1024:
@@ -241,7 +268,7 @@ def replay_pending(home, manifest, project, stream, count, binding_override=_DEF
         if stream.get('anchor') != digest(f.read(min(end, 1024))):
             raise SafetyError('Pending source anchor changed')
         context = (binding['session_cwd'] if binding and binding['start_cursor'] == baseline else
-                   meta.get('payload', {}).get('cwd', '/') if baseline == 0 else str(project))
+                   stream.get('initial_context', meta.get('payload', {}).get('cwd', '/') if baseline == 0 else str(project)))
         f.seek(baseline)
         total, rolling, remaining, remaining_digest, prefix_end = 0, None, 0, None, None
         page, candidates = [], []
@@ -351,12 +378,13 @@ def replay_pending(home, manifest, project, stream, count, binding_override=_DEF
                 'remaining_digest': remaining_digest, 'remaining_candidates': candidates}
 
 
-def discussion_page(home, manifest, project, session_id, count):
+def discussion_page(home, manifest, project, session_id, count, source_id=None):
     if not isinstance(session_id, str) or not 1 <= count <= 100:
         raise SafetyError('Require session id and page size 1..100')
     data = load(home, manifest)
-    key = digest(('codex:' + session_id).encode())
-    if not data['settings'].get('enabled') or key not in data['streams']:
+    key = source_id or source_key(data, session_id)
+    if (not data['settings'].get('enabled') or key not in data['streams'] or
+            data['streams'][key]['session_id'] != session_id):
         raise SafetyError('Discussion source is not enabled or registered')
     stream = data['streams'][key]
     result = replay_pending(home, manifest, project, stream, count)
@@ -422,7 +450,10 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
     if not isinstance(session_id, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}', session_id):
         raise SafetyError('Invalid native session id')
     from . import sessions
-    binding = sessions.active(home, session_id, project=project, transcript=transcript)
+    key = source_key(data, session_id, transcript)
+    existing = data['streams'].get(key)
+    binding = (source_binding(home, project, existing) if existing and existing['source'] == str(transcript)
+               else sessions.active(home, session_id, project=project, transcript=transcript))
     if binding and include_existing:
         raise SafetyError('Explicit session binding is prospective; cannot include pre-binding history')
     root = Path(os.environ.get('CODEX_HOME', str(Path.home() / '.codex'))) / 'sessions'
@@ -433,7 +464,6 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
         relative = path.relative_to(root).as_posix()
     except ValueError:
         raise SafetyError('Transcript outside the authorized Codex sessions directory')
-    key = digest(('codex:' + session_id).encode())
     if key not in data['streams'] and len(data['streams']) >= 8:
         raise SafetyError('At most 8 discussion sources per project; no source silently evicted')
     with Tree(root) as source, source.parent(relative) as (parent, name):
@@ -539,7 +569,7 @@ def scan(home, manifest, project, session_id, transcript, include_existing=False
 def source_failure(home, manifest, project, session_id, error=None):
     data = load(home, manifest)
     errors = data.setdefault('source_errors', {})
-    key = digest(('codex:' + str(session_id)).encode())
+    key = source_key(data, str(session_id))
     if len(errors) < 8 or key in errors:
         errors[key] = 'Transcript unavailable, unsafe or changed; original cursor preserved'
         code, action = classify_source_error(error)

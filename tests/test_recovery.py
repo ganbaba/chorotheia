@@ -76,11 +76,15 @@ class RecoveryTests(unittest.TestCase):
     def test_compaction_reloads_recovery_even_after_delivery(self):
         self.fail_request()
         run_hook(self.home, 'codex', 'UserPromptSubmit', self.payload())
-        for event in ['PostCompact', 'SessionStart']:
-            text = run_hook(self.home, 'codex', event, self.payload())['hookSpecificOutput']['additionalContext']
-            self.assertIn('--review-recovery', text)
-            self.assertIn('SOURCE .agent/CHECKPOINT.json', text)
-            self.assertLessEqual(len(text.encode()), 2400)
+        delivery = monitor.load(self.home, self.m).get('recovery_delivery')
+        compact = run_hook(self.home, 'codex', 'PostCompact', self.payload())
+        self.assertNotIn('hookSpecificOutput', compact)
+        self.assertIn('SessionStart', compact['systemMessage'])
+        self.assertEqual(delivery, monitor.load(self.home, self.m).get('recovery_delivery'))
+        text = run_hook(self.home, 'codex', 'SessionStart', self.payload(source='compact'))['hookSpecificOutput']['additionalContext']
+        self.assertIn('--review-recovery', text)
+        self.assertIn('SOURCE .agent/CHECKPOINT.json', text)
+        self.assertLessEqual(len(text.encode()), 2400)
         self.assertTrue(self.plan()['required'])
 
     def test_verified_recovery_checkpoint_acknowledges_failure_only(self):

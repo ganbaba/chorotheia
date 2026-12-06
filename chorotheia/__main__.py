@@ -14,7 +14,7 @@ def parser():
     p = argparse.ArgumentParser(description="Chorotheia portable local agent memory (no source recovery)")
     p.add_argument("--version", action="version", version=__version__)
     subs = p.add_subparsers(dest="command", required=True)
-    for cmd in ["init", "retrofit", "checkpoint", "restore", "recover", "session", "source-rebind", "gap-reconcile", "handoff", "recall", "compact", "status", "audit", "repair", "doctor", "upgrade", "uninstall", "hook", "monitor"]:
+    for cmd in ["init", "retrofit", "checkpoint", "restore", "recover", "session", "source-rebind", "source-continue", "gap-reconcile", "handoff", "recall", "compact", "status", "audit", "repair", "doctor", "upgrade", "uninstall", "hook", "monitor"]:
         s = subs.add_parser(cmd)
         s.add_argument("--project", default=".")
         s.add_argument("--home", default=os.environ.get("CHOROTHEIA_HOME", str(Path.home() / ".chorotheia")))
@@ -68,6 +68,7 @@ def parser():
             s.add_argument('--include-existing', action='store_true', help='First binding only; bounded history scan, no automatic acknowledgement')
             s.add_argument('--details', action='store_true')
             s.add_argument('--page-size', type=int, help='Read and verify the first 1..100 pending messages for --session-id')
+            s.add_argument('--source-id', help='Select an active or retained source for discussion paging')
             s.add_argument('--refresh-quota', action='store_true')
             s.add_argument('--codex-binary', help='Absolute native codex executable for explicit read-only quota RPC')
         if cmd == 'session':
@@ -77,9 +78,11 @@ def parser():
             s.add_argument('--enable-monitor', action='store_true', help='Explicitly enable private discussion/quota observation for the bound project')
             s.add_argument('--quota-warning', type=float)
             s.add_argument('--quota-critical', type=float)
-        if cmd in {'source-rebind', 'gap-reconcile'}:
+        if cmd in {'source-rebind', 'source-continue', 'gap-reconcile'}:
             s.add_argument('--session-id', required=True)
             s.add_argument('--expected-preview', help='Exact token from a current dry-run')
+        if cmd == 'source-continue':
+            s.add_argument('--transcript', required=True, help='Explicit absolute native continuation rollout')
         if cmd in ["uninstall", "upgrade"]:
             s.add_argument("--global-install", action="store_true")
         if cmd == "upgrade":
@@ -89,7 +92,7 @@ def parser():
 
 def dispatch(args):
     cmd = args.command
-    if cmd in {'source-rebind', 'gap-reconcile'}:
+    if cmd in {'source-rebind', 'source-continue', 'gap-reconcile'}:
         import contextlib
         from . import sessions, source_rebind, gap_reconcile
         with contextlib.ExitStack() as stack:
@@ -99,6 +102,9 @@ def dispatch(args):
             tree = stack.enter_context(Tree(args.project))
             if not args.dry_run:
                 stack.enter_context(lock(home, tree.root))
+            if cmd == 'source-continue':
+                from .continuation import adopt
+                return adopt(tree, home, args.session_id, args.transcript, args.expected_preview, args.dry_run)
             action = source_rebind.rebind if cmd == 'source-rebind' else gap_reconcile.reconcile
             return action(tree, home, args.session_id, args.expected_preview, args.dry_run)
     if cmd == "doctor":
@@ -209,7 +215,9 @@ def dispatch(args):
                     if args.page_size is not None:
                         if not read_only or args.dry_run:
                             raise SafetyError('Discussion page is read-only and cannot be combined with monitor changes')
-                        return monitor.discussion_page(home, m, tree.root, args.session_id, args.page_size)
+                        return monitor.discussion_page(home, m, tree.root, args.session_id, args.page_size, args.source_id)
+                    if args.source_id:
+                        raise SafetyError('--source-id requires --page-size and --session-id')
                     if args.dry_run:
                         monitor.configure(home, m, tree.root, args.monitor_enabled, args.quota_warning,
                                           args.quota_critical, dry_run=True)

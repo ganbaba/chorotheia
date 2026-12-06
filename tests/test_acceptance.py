@@ -492,6 +492,19 @@ with Tree(sys.argv[1]) as p,Tree(sys.argv[2],private=True) as h,lock(h,p.root):
         self.assertTrue(core.uninstall(self.tree, self.home)["complete"])
         self.assertEqual(list(self.project.iterdir()), [self.project / "business.py"])
 
+    def test_version_1_3_1_project_upgrade_preserves_checkpoint(self):
+        self.init()
+        self.cp('Existing continuation progress')
+        before = self.tree.read('.agent/CHECKPOINT.json')
+        m, rel, mh = core.require(self.tree)
+        with Transaction(self.tree, self.home, 'prior-version-fixture') as tx:
+            m['version'] = '1.3.1'
+            core.save_manifest(self.tree, self.home, tx, m, rel, mh)
+        self.assertEqual(core.upgrade(self.tree, self.home, True)['to_version'], __version__)
+        self.assertTrue(core.upgrade(self.tree, self.home)['changed'])
+        self.assertEqual(before, self.tree.read('.agent/CHECKPOINT.json'))
+        self.assertFalse(core.upgrade(self.tree, self.home)['changed'])
+
     def test_git_dirty_staged_untracked_and_index_unchanged(self):
         def g(*a):
             return subprocess.check_output(["git", "-C", str(self.project), *a], stderr=subprocess.DEVNULL)
@@ -635,6 +648,19 @@ class InstallationAcceptance(unittest.TestCase):
         self.assertEqual((self.target / 'projects/existing/private.json').read_bytes(), b'keep private memory')
         self.assertEqual(json.loads((self.target / 'install-receipt.json').read_text())['version'], __version__)
         self.assertFalse(upgrade_global(self.target, False, SOURCE)['changed'])
+
+    def test_version_1_3_1_global_upgrade_preserves_continuation_state(self):
+        self.prior_install('1.3.1')
+        old = self.target / 'core/releases/1.3.1/chorotheia/__init__.py'
+        original = old.read_bytes()
+        state = b'{"streams":{"old":{"pending_count":8},"new":{"pending_count":2}},"active_sources":{"session":"new"}}'
+        with Tree(self.target) as home:
+            home.write('projects/example/monitor.json', state)
+        self.assertTrue(upgrade_global(self.target, source=SOURCE)['changed'])
+        self.assertEqual(old.read_bytes(), original)
+        self.assertEqual((self.target/'projects/example/monitor.json').read_bytes(), state)
+        self.assertEqual(subprocess.check_output([str(self.target/'bin/chorotheia'), '--version'], text=True).strip(), __version__)
+        self.assertFalse(upgrade_global(self.target, source=SOURCE)['changed'])
 
     def test_version_upgrade_rollback_restores_executable_permissions(self):
         self.prior_install()

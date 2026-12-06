@@ -128,6 +128,10 @@ def _run_hook(home, agent, event, payload):
                 if event == 'PostModelRequest':
                     report = monitor.model_outcome(home, m, path, payload)
             warning = monitor.take_notice(home, m, path, event, report) if report['enabled'] else ''
+            if agent == 'codex' and event == 'PostCompact':
+                # Native PostCompact accepts common fields only. The native
+                # SessionStart(source=compact) event reloads model context.
+                return {'systemMessage': 'Chorotheia PostCompact completed; memory reload uses SessionStart after compaction.'}
             recovery_text = ''
             if agent == 'codex' and (start or event == 'UserPromptSubmit') and report.get('model_failure') and report['enabled']:
                 from .recovery import entry
